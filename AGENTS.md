@@ -52,6 +52,10 @@ This repository (`rosolver`) is governed by operational rules designed for auton
    - Never call raw `sympy.sympify()` or `eval()`/`exec()` on untrusted string inputs; use `rosolver._parsing.parse_expr`.
    - Always use `yaml.safe_load` / `yaml.safe_dump` for YAML and `allow_pickle=False` for NumPy `.npz` loads.
    - Never commit credentials, secrets, or generated `outputs/` artifacts.
+4. **Standardized Assumptions & Technical Notes**:
+   - Follow [docs/scientific_reference/assumptions_and_notes_standard.md](docs/scientific_reference/assumptions_and_notes_standard.md) for all new/updated models and case studies:
+     - Tag `model.yaml` `assumptions:` entries as `[A# | Category] Statement. Validity: <regime>. Violated -> <impact>. Verified by: <check>.`
+     - Author new study notes from [docs/notes/_template_study_notes.tex](docs/notes/_template_study_notes.tex) with the 8-section anatomy and `A1..An` register, indexed in [docs/notes/README.md](docs/notes/README.md).
 
 ---
 

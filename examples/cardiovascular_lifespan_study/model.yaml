@@ -213,6 +213,7 @@ numerics:
     rtol: 1.0e-9
     atol: 1.0e-12
 assumptions:
-  - Arterial network diameters {D_k(t)} reduce via Murray/Poiseuille hydraulic equivalence to effective lumen caliber D(t).
-  - Instantaneous heart rate follows the Clairaut + Buckingham-Pi affine closure H(a,v,D) = H_base + kappa_mat/a + kappa_hemo*(v/D).
-  - Cohort survival S(t) obeys Gompertz-Makeham-Cox proportional hazards modulated by time-varying H(a(t), v(t), D(t)), strictly conserving S(t) + M(t) = 1.
+  - "[A1 | Physical] Plural arterial network diameters {D_k(t)} reduce to a single effective lumen caliber D(t) via Murray cube-law / Poiseuille hydraulic equivalence. Validity: steady laminar systemic conductance across branching tree. Violated -> spatially distributed 1D pulse-wave hemodynamics required. Verified by: murray_poiseuille_network_demo."
+  - "[A2 | Constitutive] Instantaneous heart rate obeys Clairaut + Buckingham-Pi affine closure H(a, v, D) = H_base + kappa_mat/a + kappa_hemo*(v/D). Validity: adult resting human physiology (age >= 20 yr, H in [45, 100] bpm). Violated -> exercise/arrhythmia nonlinear autonomic dynamics required. Verified by: test_cardiovascular_lifespan_study.py."
+  - "[A3 | Statistical] Cohort survival S(t) obeys Gompertz-Makeham-Cox proportional hazards modulated by time-varying H(a, v, D), strictly conserving S(t) + M(t) = 1. Validity: stationary population-cohort baseline from age 20 yr. Violated -> competing-risk or non-proportional hazard models required. Verified by: audit_ode_invariants & ValidationStudy."
+  - "[A4 | Scope] Aggregate population-mean expectation E[L | H] without individual genetics, comorbidities, or acute clinical interventions. Validity: epidemiological cohort strata. Violated -> patient-specific clinical risk models required. Verified by: NotAssessed (scope boundary)."

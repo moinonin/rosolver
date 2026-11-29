@@ -122,6 +122,7 @@ numerics:
     rtol: 1.0e-10
     atol: 1.0e-13
 assumptions:
-  - Constant solid ice density rho = 917 kg/m^3 and cross-sectional area sigma = 0.01 m^2 (dV = sigma * dz).
-  - Unit reference mass in draft (1 - rho*V) is dimensionally closed as (m_max - rho*sigma*z).
-  - Initial velocity vz(0) = (beta / N0) * (z_max - z0) matches exact first-order growth rate so Eq. (16) is identically consistent with dm/dt.
+  - "[A1 | Physical] Constant solid ice density rho = 917 kg/m^3 and cross-sectional area sigma = 0.01 m^2 (dV = sigma * dz). Validity: incompressible 1D columnar freezing near 0 C. Violated -> variable-density expansion or 3D morphology required. Verified by: test_ice_nucleation_growth_study.py."
+  - "[A2 | Constitutive] Draft unit-reference mass (1 - rho*V) is dimensionally closed as (m_max - rho*sigma*z). Validity: bounded crystal growth up to finite mass capacity m_max. Violated -> dimensional inconsistency in growth rate law. Verified by: diagnose_normalization_shortcuts."
+  - "[A3 | Boundary/IC] Initial growth velocity vz(0) = (beta / N0) * (z_max - z0) matches exact first-order growth rate so kinematics are identically consistent with dm/dt. Validity: t >= 0 s, z0 < z_max. Violated -> spurious transient mismatch between dz/dt and vz. Verified by: audit_ode_invariants."
+  - "[A4 | Scope] Lumped first-order nucleation-growth ODE without latent-heat diffusion boundary layer or solute rejection. Validity: kinetics-limited regime prior to Stefan diffusion control. Violated -> continuum Stefan1D front-tracking required. Verified by: Stefan1D comparison in test_ice_nucleation_growth_study.py."

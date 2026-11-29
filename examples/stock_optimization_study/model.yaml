@@ -1,0 +1,135 @@
+model:
+  name: markup_inventory_cycle
+  version: "1.0"
+  domain: operations_research
+  description: >
+    Continuous-time single-cycle inventory depletion, cash-flow accumulation, holding-cost
+    accrual, and double-entry net-worth balance for a mark-up resale business under a
+    starting-capital ceiling, paired with closed-form EOQ algebraic relations.
+variables:
+  independent:
+    - name: t
+      symbol: t
+      unit: day
+      description: Elapsed time within replenishment cycle [days]
+  dependent:
+    - name: I
+      symbol: I
+      unit: "1"
+      positive: true
+      description: On-hand stock inventory [items]
+    - name: C
+      symbol: C
+      unit: "1"
+      description: Cash balance after initial purchase, sales revenue, and daily holding cost [USD]
+    - name: H_acc
+      symbol: H_acc
+      unit: "1"
+      description: Cumulative inventory holding cost accrued over cycle [USD]
+    - name: W
+      symbol: W
+      unit: "1"
+      description: Cumulative economic profit / net-worth change W(t) = C(t) + c*I(t) - K [USD]
+    - name: p_sell
+      symbol: p_sell
+      unit: "1"
+      positive: true
+      description: Unit selling price c * (1 + m) [USD/item]
+    - name: q_eoq
+      symbol: q_eoq
+      unit: "1"
+      positive: true
+      description: Unconstrained economic order quantity sqrt(2*S*D/(h*c)) [items]
+parameters:
+  - name: c
+    symbol: c
+    unit: "1"
+    status: fixed
+    value: 12.0
+    description: Unit purchase cost [USD/item]
+  - name: m
+    symbol: m
+    unit: "1"
+    status: fixed
+    value: 0.35
+    description: Fractional mark-up over unit purchase cost [dimensionless]
+  - name: D
+    symbol: D
+    unit: 1/day
+    status: fixed
+    value: 40.0
+    description: Deterministic daily product sale rate [items/day]
+  - name: K
+    symbol: K
+    unit: "1"
+    status: fixed
+    value: 25000.0
+    description: Starting working capital available at t = 0 [USD]
+  - name: S
+    symbol: S
+    unit: "1"
+    status: fixed
+    value: 250.0
+    description: Fixed ordering / transaction fee per purchase batch [USD]
+  - name: h
+    symbol: h
+    unit: 1/day
+    status: fixed
+    value: 0.0008
+    description: Daily holding cost rate per unit of inventory value [1/day]
+dependencies:
+  - "p_sell = fn(c, m)"
+  - "q_eoq = fn(S, D, h, c)"
+equations:
+  - id: inventory_depletion_ode
+    type: ode
+    expression: "dI/dt = -D"
+    description: Constant-rate stock depletion between replenishment arrivals
+  - id: cash_accumulation_ode
+    type: ode
+    expression: "dC/dt = c * (1 + m) * D - c * h * I"
+    description: Cash inflow from mark-up sales less daily out-of-pocket holding cost
+  - id: holding_cost_ode
+    type: ode
+    expression: "dH_acc/dt = c * h * I"
+    description: Continuous inventory holding-cost accrual
+  - id: economic_profit_ode
+    type: ode
+    expression: "dW/dt = c * m * D - c * h * I"
+    description: Instantaneous economic profit rate (gross margin less holding cost)
+  - id: selling_price_def
+    type: constitutive
+    expression: "p_sell = c * (1 + m)"
+    description: Mark-up pricing identity
+  - id: eoq_closed_form
+    type: algebraic
+    expression: "q_eoq = sqrt(2 * S * D / (h * c))"
+    description: Stationary first-order-condition Economic Order Quantity
+conditions:
+  initial:
+    - kind: initial
+      field: I
+      value: 1443.3756729740643
+    - kind: initial
+      field: C
+      value: 7429.491924311228
+    - kind: initial
+      field: H_acc
+      value: 0.0
+    - kind: initial
+      field: W
+      value: -250.0
+  boundary: []
+numerics:
+  solver: ODESystem
+  time_integrator: rk4
+  dt: 0.25
+  tolerances:
+    rtol: 1.0e-10
+    atol: 1.0e-12
+assumptions:
+  - "[A1 | Physical] Constant deterministic demand D within each cycle. Validity: CV = 0 (Monte Carlo tested to CV <= 0.25). Violated -> safety stock and stochastic (R, Q) sizing required. Verified by: test_simulation_serves_demand_and_earns_profit."
+  - "[A2 | Boundary/IC] Initial batch c*Q + S must fit within starting capital K; subsequent batches self-fund from sales cash. Validity: K > S and positive gross margin m > 0. Violated -> capital-constrained ceiling Q_cap = (K - S)/c binds or business is insolvent. Verified by: test_capital_constraint_caps_optimum."
+  - "[A3 | Constitutive] Continuous economic profit W(t) conserves double-entry balance-sheet equity C(t) + c*I(t) - W(t) = K. Validity: salvage_fraction = 1.0 and cash_holding_share in [0, 1]. Violated -> salvage write-down term c*(1 - salvage)*I must be added. Verified by: C3-BALANCE-SHEET-INVARIANT."
+  - "[A4 | Numerical] Daily midpoint (trapezoidal) holding-cost quadrature over discrete (R, Q) review steps. Validity: synchronous cycles H/N in Z+ with safety_days = 0 match continuous EOQ to < 1e-9. Violated -> O(dt) review-quantization buffer appears. Verified by: test_synchronous_integer_cycles_match_continuous_eoq_to_machine_precision."
+  - "[A5 | Scope] Single-SKU mark-up resale without quantity discounts, perishability, or price elasticity. Validity: independent SKU budget and fixed mark-up m. Violated -> multi-product constrained EOQ or price-elastic optimization required. Verified by: NotAssessed (scope boundary)."

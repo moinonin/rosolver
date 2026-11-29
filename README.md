@@ -2,9 +2,9 @@
 
 **Reproducible Scientific Modeling, Symbolic Discovery, Calibration, Numerical Simulation & V&V Suite.**
 
-`rosolver` unifies first-principles **Chain-Rule + Dimensional Closure** (originating in [`ch1.tex`](docs/refs/ch1.tex)), validated solver-independent **`Model`** specifications, SHA-256 hash-verified **`Project`** workspaces with append-only execution ledgers, **OLS/WLS/NLLS calibration** with identifiability diagnostics, **1D FVM PDE / ODE / Stefan solvers**, **Verification & Validation (MMS, Roache/Celik GCI, conservation, experimental validation)**, and **Scientific Markdown/JSON/YAML reporting**.
+`rosolver` unifies first-principles **Chain-Rule + Dimensional Closure** (originating in [`ch1.tex`](docs/refs/ch1.tex)), **PySR / symbolic-regression candidate screening**, validated solver-independent **`Model`** specifications, SHA-256 hash-verified **`Project`** workspaces with append-only execution ledgers, **OLS/WLS/NLLS calibration** with identifiability diagnostics, **1D FVM PDE / ODE / Stefan solvers**, **Verification & Validation (MMS, Roache/Celik GCI, conservation, experimental validation)**, **external CFD/FEM/HDF5 adapters (OpenFOAM, FEniCSx, HDF5)**, **deterministic scientific claim verification & `R1 -> R2` peer-review audits (`rosolver.claims`)**, **Markdown/JSON/YAML/LaTeX/PDF reporting**, and a zero-dependency **15-tool MCP server (`rosolver-mcp`)**.
 
-See full documentation at [docs/index.md](docs/index.md), the module-by-module guide at [docs/user_guide/procedures.md](docs/user_guide/procedures.md), and the AI agent MCP server guide at [docs/user_guide/mcp_server.md](docs/user_guide/mcp_server.md).
+See full documentation at [docs/index.md](docs/index.md), the module-by-module guide at [docs/user_guide/procedures.md](docs/user_guide/procedures.md), [Claim Verification](docs/user_guide/claim_verification.md), [External Adapters & LaTeX](docs/user_guide/external_adapters_and_latex.md), [Symbolic-Regression Importer](docs/user_guide/symbolic_regression_importer.md), and the AI agent MCP server guide at [docs/user_guide/mcp_server.md](docs/user_guide/mcp_server.md).
 
 ---
 
@@ -32,6 +32,10 @@ rosolver verify my_study --method all --t-end 0.2
 rosolver report my_study --output reports/final_report.md --manifest
 
 # Built-in domain showcases & tests
+python -m examples.cardiovascular_lifespan_study.run_study --output outputs/cardiovascular_lifespan_study
+python -m examples.ice_nucleation_growth_study.run_study --output outputs/ice_nucleation_growth_study
+python -m examples.pond_freezing_audit_study.run_study --output outputs/pond_freezing_audit_study
+python -m examples.stock_optimization_study.run_study --output outputs/stock_optimization_study
 python -m examples.ch1_reproductions
 python -m examples.icing_turbomachinery
 python -m examples.verification_suite
@@ -146,7 +150,13 @@ rosolver simulate my_study --t-end 0.5 --n-cells 64
 rosolver verify my_study --method all --t-end 0.2
 rosolver validate-results my_study --exp-csv exp.csv --field T --u-num 0.01 --u-exp u_T
 rosolver report my_study --output reports/final_report.md --manifest
+rosolver report my_study --output reports/final_report.tex --format latex
+rosolver claim init my_study --manifest claims.yaml
+rosolver claim audit my_study --json
+rosolver claim questions my_study
+rosolver claim respond my_study --rebuttal rebuttal_r2.yaml
 rosolver info my_study --json
+rosolver mcp
 
 # Legacy flat flags (preserved 100% for backwards compatibility)
 rosolver --rel "K = fn(m, v)" --dim K="M*L^2/T^2" --dim m=M --dim v="L/T" \
@@ -238,31 +248,89 @@ See [docs/user_guide/procedures.md](docs/user_guide/procedures.md) for WLS calib
 
 ---
 
+### H. External CFD/FEM/HDF5 Adapters & Headless LaTeX/PDF Reporting (`Sprint 8`)
+```python
+from rosolver import OpenFOAMAdapter, FEniCSxAdapter, HDF5Adapter, VerificationStudy, render_report_latex
+
+# Zero-dependency OpenFOAM postProcessing / FEniCSx VTK-CSV & ASCII .vtk/.vtu/.xdmf ingestion
+of_case = OpenFOAMAdapter().load("cases/cavity_fine", field="U", probe_file="probes/0/U")
+study = VerificationStudy.from_multi_grid(
+    adapter=OpenFOAMAdapter(),
+    case_dirs=["cases/cavity_fine", "cases/cavity_med", "cases/cavity_coarse"],
+    spacings=[0.01, 0.02, 0.04],
+    field="U",
+    qoi="max",
+)
+print(study.run_gci().summary())
+
+# Render any ScientificReport to publication-grade LaTeX (.tex) or headless PDF (.pdf)
+tex = render_report_latex(report, output="reports/final_report.tex")
+```
+See [docs/user_guide/external_adapters_and_latex.md](docs/user_guide/external_adapters_and_latex.md).
+
+### I. PySR / Symbolic-Regression Candidate Screening (`Sprint 9`)
+```python
+from rosolver import CandidateImporter
+
+# 4-stage gatekeeper: AST parsing -> dimensional/normalization -> scale separation -> WLS/BIC ranking
+screening = CandidateImporter.from_pysr_csv(
+    "hall_of_fame.csv",
+    target="q",
+    dims={"q": "W/m^2", "k": "W/(m*K)", "dT": "K", "L": "m"},
+    data=dataset,
+)
+print(screening.summary())
+manifest = screening.to_claim_manifest()  # direct handoff to Sprint 10 claim audit
+```
+See [docs/user_guide/symbolic_regression_importer.md](docs/user_guide/symbolic_regression_importer.md).
+
+### J. Deterministic Scientific Claim Verification & Peer-Review Audits (`Sprint 10`)
+```python
+from rosolver import ClaimAuditEngine, ClaimManifest, check_equation_scales
+
+# Buckingham-Pi scale-separation & normalization audit + two-axis claim verification (R1 -> R2)
+scales = check_equation_scales(
+    "rho * L_f * dh_dt = k * dT / h",
+    dims={"rho": "kg/m^3", "L_f": "J/kg", "dh_dt": "m/s", "k": "W/(m*K)", "dT": "K", "h": "m"},
+    characteristic_scales={"rho": 917.0, "L_f": 3.34e5, "dh_dt": 1e-6, "k": 2.2, "dT": 10.0, "h": 0.1},
+)
+verdict = ClaimAuditEngine().audit(ClaimManifest.from_file("claims.yaml"))
+print(verdict.summary())
+```
+See [docs/user_guide/claim_verification.md](docs/user_guide/claim_verification.md).
+
+---
+
 ## Repository Structure
 
 ```text
 rosolver/
 ├── rosolver/
 │   ├── core/              # Model, Project, Dimension, System & StandardResult facades
-│   ├── symbolic/          # Chain-rule derivation, Buckingham-Pi & template engine
+│   ├── symbolic/          # Chain-rule derivation, Buckingham-Pi, templates & PySR CandidateImporter
 │   ├── calibration/       # OLS/WLS/NLLS calibration, identifiability & Dataset facade
 │   ├── numerics/          # 1D FVM PDE, ODESystem, Stefan1D & integrators facades
 │   ├── verification/      # MMS, Roache/Celik GCI, dt, conservation & coupling facades
 │   ├── validation/        # Experimental Model ValidationStudy & uncertainty bands
-│   ├── integrations/      # SolverAdapter, GenericCSVAdapter, SciPyAdapter
+│   ├── claims/            # Scientific claim verification, scale audits & R1->R2 rebuttal engine
+│   ├── integrations/      # SolverAdapter, GenericCSV, SciPy, OpenFOAM, FEniCSx & HDF5 adapters
 │   ├── io/                # Safe YAML/JSON/CSV/NPZ/HDF5 & SHA-256 project I/O
-│   ├── mcp/               # Zero-dependency stdio JSON-RPC 2.0 MCP server & 10 AI tools
-│   ├── reporting/         # ScientificReport (Markdown/JSON/YAML) & V&V plots
-│   └── cli.py             # Workflow subcommand CLI + backwards-compatible flat flags
+│   ├── mcp/               # Zero-dependency stdio JSON-RPC 2.0 MCP server & 15 AI tools
+│   ├── reporting/         # ScientificReport (Markdown/JSON/YAML/LaTeX/PDF) & V&V plots
+│   └── cli.py             # Workflow subcommand CLI + claim workflow + legacy flat flags
 ├── examples/
-│   ├── heat_transfer_study/        # v0.2 flagship 9-stage 1D heat conduction lifecycle
-│   ├── ch1_reproductions.py        # ch1.tex & multi-domain worked derivations
-│   ├── icing_turbomachinery.py     # Turbomachinery ice accretion & shedding cases
-│   ├── auto_simulate.py            # Auto-simulation & plotting showcase
-│   ├── stefan_validation.py        # Stefan front vs Neumann + rime/glaze figure
-│   └── verification_suite.py       # Generic multi-domain V&V & coupling stability showcase
-├── tests/                  # Unit, integration, security & independent V&V benchmarks
-└── docs/                   # User procedures, method reference, benchmarks & specs
+│   ├── heat_transfer_study/            # v0.2 flagship 9-stage 1D heat conduction lifecycle
+│   ├── cardiovascular_lifespan_study/  # Cardiac lifespan ODE, calibration & V&V case study
+│   ├── ice_nucleation_growth_study/    # Multi-scale ice nucleation & growth regime study
+│   ├── pond_freezing_audit_study/      # Stefan pond-freezing scale & claim verification audit
+│   ├── stock_optimization_study/       # Capital-constrained EOQ, ODE balance sheet & (R,Q) study
+│   ├── ch1_reproductions.py            # ch1.tex & multi-domain worked derivations
+│   ├── icing_turbomachinery.py         # Turbomachinery ice accretion & shedding cases
+│   ├── auto_simulate.py                # Auto-simulation & plotting showcase
+│   ├── stefan_validation.py            # Stefan front vs Neumann + rime/glaze figure
+│   └── verification_suite.py           # Generic multi-domain V&V & coupling stability showcase
+├── tests/                  # Unit, integration, security, claim-audit & V&V benchmarks (196 tests)
+└── docs/                   # User procedures, Sprint 8-10 guides, method reference, notes & specs
 ```
 
 ## License

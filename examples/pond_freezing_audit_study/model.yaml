@@ -114,6 +114,7 @@ numerics:
     rtol: 1.0e-10
     atol: 1.0e-13
 assumptions:
-  - Quasi-steady conduction inside ice (Stefan number Ste = cp*dT/Lf = 0.0063 << 1).
-  - Top-down winter pond freezing over 10x10 m area (sigma = 100 m^2) with Table 1 parameters.
-  - Physical vapor pressure gradient acts via evaporative/sublimative latent cooling J*L_sub, not via inviscid Euler acceleration rho*a + grad(P_v) = 0.
+  - "[A1 | Physical] Quasi-steady thermal conduction inside the ice layer. Validity: low Stefan number Ste = cp*dT/Lf = 0.0063 << 1. Violated -> transient Stefan1D enthalpy redistribution required. Verified by: Stefan1D comparison in test_pond_freezing_audit_study.py."
+  - "[A2 | Boundary/IC] Top-down winter pond freezing over 10x10 m area (sigma = 100 m^2) with Table 1 meteorological forcing (u = 2 m/s, dT = -1 C, t = 72,000 s). Validity: spatially uniform surface heat/mass transfer. Violated -> 2D/3D wind-shear or snow-cover heterogeneity required. Verified by: test_pond_freezing_audit_study.py."
+  - "[A3 | Constitutive] Vapor pressure gradient acts via Chilton-Colburn evaporative/sublimative latent cooling J*L_sub, not via inviscid Euler acceleration rho*a + grad(P_v) = 0. Validity: low-velocity phase-change front (|rho*a| ~ 1e-11 Pa/m vs grad(P_v) ~ 1e2 Pa/m). Violated -> 13-order scale imbalance falsifies literal Eq. (16). Verified by: check_equation_scales."
+  - "[A4 | Numerical] RK4 time integration at dt = 600 s resolves top-down ice growth well below the 0.35% accuracy budget (unlike coarse n = 12, dt = 6000 s Euler). Validity: dt <= 600 s over 20 h horizon. Violated -> coarse first-order discretization error exceeds claimed accuracy. Verified by: timestep_study & gci_from_values."

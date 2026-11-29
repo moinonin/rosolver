@@ -1,0 +1,254 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.1cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs,array,tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{enumitem}
+
+% Shared Rosolver Technical Notes Palette
+\definecolor{navy}{HTML}{1B365D}
+\definecolor{slate}{HTML}{2C5282}
+\definecolor{tint}{HTML}{F4F7FA}
+\definecolor{amber}{HTML}{8A5A00}
+\definecolor{ambertint}{HTML}{FFFBEB}
+\definecolor{greenink}{HTML}{1E5631}
+\definecolor{greentint}{HTML}{F1F8F4}
+\definecolor{crimson}{HTML}{9B2C2C}
+\definecolor{crimsontint}{HTML}{FFF5F5}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=slate,
+  urlcolor=slate,
+  pdftitle={Optimal Stock Quantity for a Mark-Up Business (rosolver Technical Note)},
+  pdfauthor={rosolver Scientific Modeling & V&V Suite}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{slate}\textsc{Rosolver Technical Note: Stock-Quantity Optimization}}
+\fancyhead[R]{\small\color{slate}\texttt{stock\_optimization\_study} $\cdot$ V\&V Note}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newtcolorbox{resultbox}[1]{
+  breakable, enhanced, colback=greentint, colframe=greenink, boxrule=0.8pt, arc=3pt,
+  left=8pt, right=8pt, top=6pt, bottom=6pt, fonttitle=\bfseries\color{white}, title={#1}
+}
+\newtcolorbox{insightbox}[1]{
+  breakable, enhanced, colback=ambertint, colframe=amber, boxrule=0.8pt, arc=3pt,
+  left=8pt, right=8pt, top=6pt, bottom=6pt, fonttitle=\bfseries\color{white}, title={#1}
+}
+\newtcolorbox{auditbox}[1]{
+  breakable, enhanced, colback=crimsontint, colframe=crimson, boxrule=0.8pt, arc=3pt,
+  left=8pt, right=8pt, top=6pt, bottom=6pt, fonttitle=\bfseries\color{white}, title={#1}
+}
+
+\newcommand{\dd}{\mathrm{d}}
+
+\title{
+  {\color{navy}\rule{\textwidth}{1.8pt}}\\[0.6em]
+  {\LARGE\bfseries\color{navy} Optimal Stock Quantity for a Mark-Up Business}\\[0.35em]
+  {\large\color{slate} Dimensional Closure, Double-Entry Cash-Flow Simulation, and Claim Verification Under a Starting-Capital Ceiling}\\[0.4em]
+  {\color{navy}\rule{\textwidth}{0.8pt}}
+}
+\author{
+  Rosolver Scientific Modeling \& V\&V Suite (\texttt{v0.2.0})\\[2pt]
+  {\small\texttt{python -m examples.stock\_optimization\_study.run\_study --output outputs/stock\_optimization\_study}}
+}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+% ---------------------------------------------------------------------------
+\section{Executive Summary \& V\&V Scorecard}
+% ---------------------------------------------------------------------------
+
+\begin{resultbox}{Headline Verified Result}
+  For the baseline single-product mark-up resale business ($c = \$12$, $m = 35\%$,
+  $D = 40\text{ items/day}$, $S = \$250$, $h = 0.08\%\text{/day}$, $K = \$25{,}000$,
+  $H = 365\text{ days}$, $L = 5\text{ days}$), the unconstrained continuous EOQ is
+  $Q_{\mathrm{eoq}} = 1{,}443.4\text{ items}$ and the finite-horizon integer-cycle
+  simulated optimum is $Q^* = 1{,}460.1\text{ items}$ ($N = 10$ batches/yr, cycle
+  $36.5\text{ days}$, annual profit $\$56{,}225.66$, ROI $224.90\%$, fill rate $100\%$).
+  Starting capital $K$ is a \emph{ceiling}, not a driver: it ceases to bind once
+  $K \ge S + c\,Q_{\mathrm{eoq}} = \$17{,}570.51$, and mark-up $m$ scales profit
+  without altering $Q^*$ ($E_m = 0$).
+\end{resultbox}
+
+\begin{table}[h!]
+  \centering
+  \small
+  \begin{tabularx}{\textwidth}{@{}llXl@{}}
+    \toprule
+    \textbf{Check / Claim ID} & \textbf{Rosolver Engine} & \textbf{Quantitative Metric} & \textbf{Status} \\
+    \midrule
+    \texttt{C1-EOQ-ELASTICITY} & \texttt{check\_homogeneity\_elasticities} & $\max |D E - d_Q| = 0.00$ across $(\mathrm{USD},\mathrm{Item},T)$ & \textbf{Supported} \\
+    \texttt{C2-MARGINAL-COST-BALANCE} & \texttt{check\_equation\_scales} & Marginal balance ratio $= 1.0000\times$ at $Q_{\mathrm{eoq}}$ & \textbf{Supported} \\
+    \texttt{C3-BALANCE-SHEET-INVARIANT} & \texttt{audit\_ode\_invariants} & $\max |C + c I - W - K| = 1.09 \times 10^{-11}$ & \textbf{Supported} \\
+    \texttt{V1-SYNC-EOQ-BENCHMARK} & \texttt{ValidationStudy.compare} & $\max |\Pi_{\mathrm{sim}} - \Pi_{\mathrm{ana}}| = 1.31 \times 10^{-10}\,\$$ ($H=360$) & \textbf{Passed} \\
+    \texttt{V2-DOUBLE-ENTRY-LEDGER} & Discrete $(R, Q)$ audit & $\max |\Pi_{\mathrm{stock}} - \Pi_{\mathrm{flow}}| = 1.53 \times 10^{-10}\,\$$ & \textbf{Passed} \\
+    \texttt{V3-STOCHASTIC-ROBUSTNESS} & Monte Carlo ($\mathrm{CV}=25\%$) & Mean optimum $1{,}484.8$ vs.\ $1{,}460.1$ (gap $1.7\%$) & \textbf{Passed} \\
+    \bottomrule
+  \end{tabularx}
+  \caption{End-to-end verification, validation, and Sprint~10 claim-audit scorecard.}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Problem Statement \& Dependency Architecture}
+% ---------------------------------------------------------------------------
+
+A single-SKU reseller buys inventory at unit purchase cost $c$, sells at fixed mark-up
+price $p = (1 + m)c$, faces demand rate $D$, pays fixed ordering fee $S$ per batch,
+incurs daily holding cost rate $h$ on inventory value, and funds the opening purchase
+from starting working capital $K$. The decision variable is the replenishment batch size $Q$.
+The declarative specification lives in
+\texttt{examples/stock\_optimization\_study/model.yaml}.
+
+\begin{table}[h!]
+  \centering
+  \small
+  \begin{tabularx}{\textwidth}{@{}llllX@{}}
+    \toprule
+    \textbf{Symbol} & \textbf{Role} & \textbf{Dimension} & \textbf{Baseline} & \textbf{Description} \\
+    \midrule
+    $Q$ & Decision & $\mathrm{Item}$ & $Q^* \approx 1{,}460$ & Purchase-batch quantity \\
+    $c$ & Parameter & $\mathrm{USD}/\mathrm{Item}$ & $\$12.00$ & Unit purchase price \\
+    $m$ & Parameter & $1$ & $0.35$ & Fractional mark-up ($p = c(1+m) = \$16.20$) \\
+    $D$ & Parameter & $\mathrm{Item}/T$ & $40\text{ items/day}$ & Deterministic daily sale rate \\
+    $K$ & Parameter & $\mathrm{USD}$ & $\$25{,}000$ & Starting working capital \\
+    $S$ & Parameter & $\mathrm{USD}$ & $\$250$ & Fixed ordering fee per purchase batch \\
+    $h$ & Parameter & $1/T$ & $0.0008\text{/day}$ & Daily holding-cost rate per dollar of stock \\
+    $H, L$ & Parameters & $T$ & $365, 5\text{ days}$ & Planning horizon and supplier lead time \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Variables, parameters, custom Operations-Research dimensions, and base values.}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Assumptions \& Validity Register}
+% ---------------------------------------------------------------------------
+
+Every modeling hypothesis is tagged \texttt{A1..A5} and synchronized verbatim with
+\texttt{examples/stock\_optimization\_study/model.yaml}.
+
+\begin{table}[ht!]
+  \centering
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{}ll>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.1cm}@{}}
+    \toprule
+    \textbf{ID} & \textbf{Category} & \textbf{Statement} & \textbf{Validity Envelope} & \textbf{Impact if Violated} & \textbf{Verification Link} \\
+    \midrule
+    \texttt{A1} & Physical & Constant deterministic demand $D$ within each cycle. & $\mathrm{CV}=0$ (Monte Carlo tested to $\mathrm{CV} \le 0.25$). & Safety stock and stochastic $(R,Q)$ sizing required. & \texttt{test\_simulation\_}\allowbreak\texttt{serves\_demand} \\
+    \texttt{A2} & Boundary/IC & Initial batch $c Q + S \le K$; subsequent batches self-fund from sales cash. & $K > S$ and positive gross margin $m > 0$. & Capital ceiling $Q_{\mathrm{cap}}=(K-S)/c$ binds or insolvent. & \texttt{test\_capital\_}\allowbreak\texttt{constraint\_caps} \\
+    \texttt{A3} & Constitutive & Continuous profit $W(t)$ conserves double-entry equity $C + c I - W = K$. & $\sigma_{\mathrm{salv}}=1$, $\phi_{\mathrm{cash}}\in[0,1]$. & Salvage write-down $c(1-\sigma_{\mathrm{salv}})I$ enters P\&L. & \texttt{C3-BALANCE-SHEET-}\allowbreak\texttt{INVARIANT} \\
+    \texttt{A4} & Numerical & Daily midpoint (trapezoidal) holding-cost quadrature over $(R,Q)$ review. & Synchronous cycles $H/N \in \mathbb{Z}_+$, safety $= 0$. & $O(\Delta t)$ periodic-review buffer appears. & \texttt{V1-SYNC-EOQ-}\allowbreak\texttt{BENCHMARK} \\
+    \texttt{A5} & Scope & Single-SKU resale without quantity discounts, perishability, or price elasticity. & Independent SKU budget, fixed mark-up $m$. & Multi-SKU constrained EOQ or elastic demand needed. & \texttt{NotAssessed} \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Standardized assumptions and validity register (\texttt{A1..A5}).}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Mathematical Formulation \& Dimensional Closure}
+% ---------------------------------------------------------------------------
+
+Steady-state profit per day is
+\begin{equation}
+  \pi(Q) = (p - c)D - \frac{S D}{Q} - \frac{1}{2} h c Q,
+  \qquad \frac{\dd \pi}{\dd Q} = \frac{S D}{Q^2} - \frac{1}{2} h c = 0
+  \;\Longrightarrow\; Q_{\mathrm{eoq}} = \sqrt{\frac{2 S D}{h c}}.
+\end{equation}
+Subject to starting-capital feasibility $c Q + S \le K$ and horizon demand $Q \le D H$,
+the closed-form constrained optimum is
+\begin{equation}
+  Q^* = \min\!\left(Q_{\mathrm{eoq}},\; \frac{K - S}{c},\; D H\right).
+\end{equation}
+
+\begin{insightbox}{First-Principles Rosolver Dimensional Closure}
+  Grouping the ordering-cost flux $\Phi_{\mathrm{ord}} = S D$ with dimension
+  $[\mathrm{USD}\cdot\mathrm{Item}/T]$ and the unit holding rate $h_{\mathrm{hold}} = h c$
+  with dimension $[\mathrm{USD}/(\mathrm{Item}\cdot T)]$ yields a zero-nullity
+  system in \texttt{rosolver.formulate}:
+  $Q = \kappa_Q \sqrt{\Phi_{\mathrm{ord}}/h_{\mathrm{hold}}} = \kappa_Q \sqrt{S D/(h c)}$.
+  Euler's dimensional homogeneity sum rule $D E = d_Q$ is verified identically
+  ($\max |D E - d_Q| = 0.0$) for $E = (E_S, E_D, E_h, E_c, E_m) = (+\tfrac{1}{2}, +\tfrac{1}{2}, -\tfrac{1}{2}, -\tfrac{1}{2}, 0)$,
+  with Buckingham-$\Pi$ invariants $\Pi_1 = S h / (D c)$ and $\Pi_2 = m$.
+\end{insightbox}
+
+% ---------------------------------------------------------------------------
+\section{Numerical Discretization \& Implementation}
+% ---------------------------------------------------------------------------
+
+Two complementary solvers cross-check each other inside a SHA-256 \texttt{Project} workspace:
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Continuous-time single-cycle ODE (\texttt{ODESystem}, RK45):}
+    $\dot{I}=-D$, $\dot{C}=c(1+m)D - c h I$, $\dot{H}_{\mathrm{acc}}=c h I$,
+    $\dot{W}=c m D - c h I$, with \texttt{EventSpec} root-finding at $I(t)=R$
+    ($t_{\mathrm{reorder}} = 30.084\text{ days}$). Both Lie invariants
+    $C + c I - W \equiv K$ and $W + H_{\mathrm{acc}} + c m I \equiv \text{const}$
+    hold to $1.09 \times 10^{-11}$.
+  \item \textbf{Discrete daily $(R,Q)$ cash-flow simulator (\texttt{simulate\_policy}):}
+    Supports all lead times $0 \le L < H$ (deliveries placed at close of day $d$ arrive
+    after $L$ full demand days, immediately at close of day $d$ when $L=0$), allows
+    multi-order pipelines when $Q < D L$, tapers the reorder trigger over the final
+    $L + \text{safety\_days}$ days, accrues holding cost on midpoint inventory
+    $\tfrac{1}{2}(I_{\mathrm{before}} + I_{\mathrm{after}})$, and credits paid in-transit
+    stock $I_{\mathrm{on\text{-}order}}$ so stock-vs.-flow profit reconciles to
+    $< 2 \times 10^{-10}\,\$$ every day.
+\end{enumerate}
+
+% ---------------------------------------------------------------------------
+\section{Verification, Validation \& Sensitivity Results}
+% ---------------------------------------------------------------------------
+
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Code Verification (Synchronous Integer Cycles):} On $H = 360\text{ days}$,
+    $\text{safety\_days} = 0$, across $N \in \{8, 9, 10, 12, 15, 18, 20\}$, the discrete
+    trapezoidal simulator matches continuous analytical profit $\Pi_H(D H / N)$ to
+    $\max |\Pi_{\mathrm{sim}} - \Pi_{\mathrm{ana}}| = 1.31 \times 10^{-10}\,\$$
+    ($< 10^{-14}$ relative error).
+  \item \textbf{Finite-Horizon Quantization ($H=365$):} Because $D H / Q_{\mathrm{eoq}} = 10.12$,
+    the discrete optimum snaps to $N = 10$ batches ($Q^* = 1{,}460.1\text{ items}$, $1.16\%$ above EOQ),
+    outperforming both $0.9 Q^*$ ($\$55{,}919.09$) and $1.1 Q^*$ ($\$55{,}921.50$).
+  \item \textbf{Demand Variability ($\mathrm{CV} = 25\%$):} Over Monte Carlo daily demand paths,
+    the stochastic mean optimum is $1{,}484.8\text{ items}$ ($+1.7\%$ above deterministic $Q^*$),
+    confirming flat near-optimal profit sensitivity around EOQ.
+\end{itemize}
+
+Generated figures are written to \texttt{outputs/stock\_optimization\_study/reports/figures/}
+(seven panels: profit curve, capital sensitivity, batch drivers, $(h,S)$ heatmap,
+scenario trajectories, $\pm 25\%$ profit tornado, and stochastic demand robustness).
+
+% ---------------------------------------------------------------------------
+\section{Limitations, Failure Regimes \& Reproducibility}
+% ---------------------------------------------------------------------------
+
+\begin{auditbox}{Scope, Limitations \& Non-Certification Notice}
+  This single-product model omits multi-SKU shared working-capital allocation, supplier
+  quantity discounts, shelf-life perishability, and price-elastic demand. Diagnostics
+  follow ASME V\&V 20-2009 traceability principles and do not constitute formal
+  accounting or regulatory certification.
+\end{auditbox}
+
+\noindent\textbf{Reproducibility Commands:}
+\begin{itemize}[leftmargin=1.5em]
+  \item Run study: {\small\texttt{python -m examples.stock\_optimization\_study.run\_study}} \\
+        {\small\texttt{\ \ --output outputs/stock\_optimization\_study}}
+  \item Run tests (13 checks): {\small\texttt{pytest -v tests/test\_stock\_optimization\_study.py}}
+  \item Model spec: {\small\texttt{examples/stock\_optimization\_study/model.yaml}}
+\end{itemize}
+
+\end{document}

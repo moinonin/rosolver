@@ -1,0 +1,184 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.1cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs,array,tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{enumitem}
+
+% Shared Rosolver Technical Notes Palette
+\definecolor{navy}{HTML}{1B365D}
+\definecolor{slate}{HTML}{2C5282}
+\definecolor{tint}{HTML}{F4F7FA}
+\definecolor{amber}{HTML}{8A5A00}
+\definecolor{ambertint}{HTML}{FFFBEB}
+\definecolor{greenink}{HTML}{1E5631}
+\definecolor{greentint}{HTML}{F1F8F4}
+\definecolor{crimson}{HTML}{9B2C2C}
+\definecolor{crimsontint}{HTML}{FFF5F5}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=slate,
+  urlcolor=slate,
+  pdftitle={Study Title (rosolver Technical Note)},
+  pdfauthor={rosolver Scientific Modeling & V&V Suite}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{slate}\textsc{Rosolver Technical Note: <Study Short Title>}}
+\fancyhead[R]{\small\color{slate}\texttt{<study\_slug>} $\cdot$ V\&V Note}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newtcolorbox{resultbox}[1]{
+  breakable, enhanced, colback=greentint, colframe=greenink, boxrule=0.8pt, arc=3pt,
+  left=8pt, right=8pt, top=6pt, bottom=6pt, fonttitle=\bfseries\color{white}, title={#1}
+}
+\newtcolorbox{insightbox}[1]{
+  breakable, enhanced, colback=ambertint, colframe=amber, boxrule=0.8pt, arc=3pt,
+  left=8pt, right=8pt, top=6pt, bottom=6pt, fonttitle=\bfseries\color{white}, title={#1}
+}
+\newtcolorbox{auditbox}[1]{
+  breakable, enhanced, colback=crimsontint, colframe=crimson, boxrule=0.8pt, arc=3pt,
+  left=8pt, right=8pt, top=6pt, bottom=6pt, fonttitle=\bfseries\color{white}, title={#1}
+}
+
+\newcommand{\dd}{\mathrm{d}}
+
+\title{
+  {\color{navy}\rule{\textwidth}{1.8pt}}\\[0.6em]
+  {\LARGE\bfseries\color{navy} <Study Title>}\\[0.35em]
+  {\large\color{slate} <Subtitle: Governing Physics/Domain, Closure, and V\&V Audit>}\\[0.4em]
+  {\color{navy}\rule{\textwidth}{0.8pt}}
+}
+\author{
+  Rosolver Scientific Modeling \& V\&V Suite (\texttt{v0.2.0})\\[2pt]
+  {\small\texttt{python -m examples.<study\_slug>.run\_study --output outputs/<study\_slug>}}
+}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+% ---------------------------------------------------------------------------
+\section{Executive Summary \& V\&V Scorecard}
+% ---------------------------------------------------------------------------
+
+\begin{resultbox}{Key Verified Outcomes}
+  Summarize the headline quantitative findings, primary governing law, and overall
+  \texttt{VerificationStatus} / \texttt{ClaimVerdictKind} outcomes here.
+\end{resultbox}
+
+\begin{table}[h!]
+  \centering
+  \small
+  \begin{tabularx}{\textwidth}{@{}llXl@{}}
+    \toprule
+    \textbf{Check / Claim ID} & \textbf{Engine} & \textbf{Quantitative Metric} & \textbf{Status} \\
+    \midrule
+    \texttt{C1-EXAMPLE} & Dimensional / Euler & $\max |D E - d_y| = 0.00$ & \textbf{Supported} \\
+    \texttt{V1-CONSERVATION} & \texttt{audit\_ode\_invariants} & $\max |R| < 10^{-10}$ & \textbf{Passed} \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Verification, validation, and claim-audit scorecard.}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Problem Statement \& Dependency Architecture}
+% ---------------------------------------------------------------------------
+
+Describe the scientific or engineering problem, dependency DAG, and variable/parameter
+declarations matching \texttt{examples/<study\_slug>/model.yaml}.
+
+\begin{table}[h!]
+  \centering
+  \small
+  \begin{tabularx}{\textwidth}{@{}llllX@{}}
+    \toprule
+    \textbf{Symbol} & \textbf{Role} & \textbf{Unit / Dim} & \textbf{Baseline Value} & \textbf{Description} \\
+    \midrule
+    $t$ & Independent & \texttt{s} ($T$) & $[0, t_{\text{end}}]$ & Independent coordinate \\
+    $y$ & Dependent & \texttt{1} ($1$) & $y_0$ & State / target variable \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Variables, parameters, units, and base dimensions.}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Assumptions \& Validity Register}
+% ---------------------------------------------------------------------------
+
+Every modeling hypothesis is registered with a stable ID (\texttt{A1..An}) matching
+\texttt{examples/<study\_slug>/model.yaml}.
+
+\begin{table}[ht!]
+  \centering
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{}ll>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{2.9cm}@{}}
+    \toprule
+    \textbf{ID} & \textbf{Category} & \textbf{Statement} & \textbf{Validity Envelope} & \textbf{Impact if Violated} & \textbf{Verification Link} \\
+    \midrule
+    \texttt{A1} & Physical & State the falsifiable hypothesis. & Quantitative regime / bound. & Failure mode \& fallback. & \texttt{test\_...} / \texttt{C1} \\
+    \texttt{A2} & Numerical & State discretization assumption. & Step / grid resolution bound. & Order drop or bias. & \texttt{GCI} / \texttt{MMS} \\
+    \texttt{A3} & Scope & Explicit exclusion boundary. & Operating domain. & Extension required. & \texttt{NotAssessed} \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Standardized assumptions and validity register (\texttt{A1..An}).}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Mathematical Formulation \& Dimensional Closure}
+% ---------------------------------------------------------------------------
+
+Present the governing differential/algebraic equations, \texttt{rosolver.formulate}
+derivation, Buckingham-$\Pi$ groups, Euler homogeneity checks, and
+\texttt{check\_equation\_scales} balance results.
+
+% ---------------------------------------------------------------------------
+\section{Numerical Discretization \& Implementation}
+% ---------------------------------------------------------------------------
+
+Document the solver backend (\texttt{ODESystem}, \texttt{ConservationLaw1D},
+\texttt{Stefan1D}, or discrete simulator), time/space schemes, tolerances, stability
+conditions, and discrete conservation invariants.
+
+% ---------------------------------------------------------------------------
+\section{Verification, Validation \& Sensitivity Results}
+% ---------------------------------------------------------------------------
+
+Present code verification (MMS, synchronous exact benchmarks), solution verification
+(Roache/Celik GCI, timestep sensitivity), experimental or analytical
+\texttt{ValidationStudy} metrics, and sensitivity figures (using repository-relative
+paths such as \texttt{../../figures/<study\_slug>\_fig1\_*.png}).
+
+% ---------------------------------------------------------------------------
+\section{Limitations, Failure Regimes \& Reproducibility}
+% ---------------------------------------------------------------------------
+
+\begin{auditbox}{Scope, Limitations \& Non-Certification Notice}
+  List explicit out-of-scope phenomena and breakdown regimes. Diagnostics follow
+  ASME V\&V 20-2009, AIAA S-141-2024, Roache, and Celik et al.\ (2008) for
+  transparent traceability and do not by themselves constitute formal regulatory
+  certification.
+\end{auditbox}
+
+\noindent\textbf{Reproducibility Commands:}
+\begin{itemize}[leftmargin=1.5em]
+  \item Run study: \texttt{python -m examples.<study\_slug>.run\_study --output outputs/<study\_slug>}
+  \item Run tests: \texttt{pytest -v tests/test\_<study\_slug>.py}
+  \item Model spec: \texttt{examples/<study\_slug>/model.yaml}
+\end{itemize}
+
+\end{document}

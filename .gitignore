@@ -13,24 +13,62 @@ build/
 venv/
 ENV/
 
-# Testing & caches
+# Testing, notebooks & tool caches
 .pytest_cache/
 .coverage
+.coverage.*
 htmlcov/
-outputs/
 .mypy_cache/
 .ruff_cache/
+.hypothesis/
+.cache/
+.ipynb_checkpoints/
+
+# Generated study workspaces, reports & ad-hoc CLI runs
+outputs/
+/reports/
+/runs/
+/studies/
+/workspaces/
+/scratch/
+/tmp/
+/my_study/
+/my_proj/
+examples/**/outputs/
+examples/**/reports/
+examples/**/results/
+examples/**/logs/
+examples/**/summary.json
+examples/local_*/
+studies_private/
+
+# PySR / symbolic regression transient outputs
+hall_of_fame*.csv*
+hall_of_fame*.pkl*
+hall_of_fame*.bkup*
 
 # LaTeX build artifacts
 *.aux
-*.log
-*.out
-*.toc
+*.bbl
+*.bcf
+*.blg
 *.fdb_latexmk
 *.fls
+*.lof
+*.log
+*.lot
+*.nav
+*.out
+*.run.xml
+*.snm
 *.synctex.gz
+*.toc
+*.vrb
+*.xdv
 
 # OS / Editor
 .DS_Store
 .vscode/
 .idea/
+*.swp
+*~

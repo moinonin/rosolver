@@ -8,9 +8,11 @@ pip install -e ".[dev]"
 
 Optional extras:
 
-- `pip install -e ".[io]"` — adds `pandas` and `h5py` for DataFrame and HDF5 dataset adapters.
+- `pip install -e ".[io]"` — adds `pandas` and `h5py` for DataFrame and `HDF5Adapter` dataset ingestion.
+- `pip install -e ".[pysr]"` — optional PySR integration for live `CandidateImporter.from_pysr_model(...)` screening (CSV/inline screening requires zero extra dependencies).
+- `pip install -e ".[mcp]"` — optional official MCP SDK (note: `rosolver-mcp` itself runs with zero extra dependencies).
 - `pip install -e ".[gui]"` — optional PySide6 dependency declaration (`v0.3+` desktop roadmap).
-- `pip install -e ".[pdf]"` — optional `weasyprint` dependency declaration (`v0.3+` PDF reporting).
+- `pip install -e ".[pdf]"` — optional `weasyprint` dependency declaration (headless LaTeX `.tex`/`.pdf` export uses system `pdflatex`/`latexmk`).
 
 ## 2. Project Workflow via Python API
 
@@ -38,15 +40,25 @@ rosolver model analyse my_study --target T --wrt t
 rosolver simulate my_study --t-end 0.5 --n-cells 64
 rosolver verify my_study --method all --t-end 0.2
 rosolver report my_study --output reports/final_report.md --manifest
+rosolver report my_study --output reports/final_report.tex --format latex
+rosolver claim init my_study --manifest claims.yaml
+rosolver claim audit my_study --json
+rosolver claim questions my_study
+rosolver claim respond my_study --rebuttal rebuttal_r2.yaml
 rosolver info my_study --json
+rosolver mcp
 ```
 
 Legacy flat flags remain supported (`rosolver --rel ...`, `rosolver --gci ...`, `rosolver --sweep ...`, `rosolver --plot ...`).
 
-## 4. Flagship End-to-End Study
+## 4. Flagship End-to-End & Domain Studies
 
-Run the complete 9-stage heat-transfer study from [examples/heat_transfer_study/run_study.py](../../examples/heat_transfer_study/run_study.py):
+Run the complete 9-stage heat-transfer study ([examples/heat_transfer_study/run_study.py](../../examples/heat_transfer_study/run_study.py)) or any of the domain case studies:
 
 ```bash
 python -m examples.heat_transfer_study.run_study --output outputs/heat_transfer_study
+python -m examples.cardiovascular_lifespan_study.run_study --output outputs/cardiovascular_lifespan_study
+python -m examples.ice_nucleation_growth_study.run_study --output outputs/ice_nucleation_growth_study
+python -m examples.pond_freezing_audit_study.run_study --output outputs/pond_freezing_audit_study
+python -m examples.stock_optimization_study.run_study --output outputs/stock_optimization_study
 ```

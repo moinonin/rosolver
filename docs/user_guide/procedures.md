@@ -25,19 +25,25 @@ Every public class and function is exported from top-level `rosolver`, and also 
 | Subpackage | Purpose | Primary Classes / Functions |
 | --- | --- | --- |
 | `rosolver.core` | Core abstractions & persistence | `Dimension`, `System`, `Model`, `Project`, `StandardResult`, `VerificationStatus` |
-| `rosolver.symbolic` | Qualitative & dimensional discovery | `formulate`, `SymbolicSolver`, `DerivationResult`, `TEMPLATE_REGISTRY` |
+| `rosolver.symbolic` | Qualitative, dimensional & PySR discovery | `formulate`, `SymbolicSolver`, `DerivationResult`, `TEMPLATE_REGISTRY`, `CandidateImporter` |
 | `rosolver.calibration` | Parameter fitting & identifiability | `NumericalSolver`, `FitResult`, `IdentifiabilityReport`, `CandidateRankingReport`, `Dataset` |
 | `rosolver.numerics` | PDE, ODE & Stefan solvers | `ConservationLaw1D`, `BC`, `ODESystem`, `EventSpec`, `Stefan1D`, `integrate_fixed` |
 | `rosolver.verification` | Code & solution V&V | `mms_study`, `gci_from_values`, `grid_convergence_study`, `timestep_study`, `audit_pde_conservation`, `audit_ode_invariants`, `analyze_stiffness`, `solve_partitioned_fixed_point`, `cosimulate_coupled_odes` |
 | `rosolver.validation` | Experimental comparison | `ValidationStudy`, `ValidationReport`, `ValidationPoint` |
-| `rosolver.integrations` | External solver adapters | `SolverAdapter`, `GenericCSVAdapter`, `SciPyAdapter`, `VerificationStudy` |
+| `rosolver.claims` | Scientific claim verification & rebuttals | `ClaimAuditEngine`, `ClaimManifest`, `check_equation_scales`, `diagnose_normalization_shortcuts`, `check_homogeneity_elasticities`, `audit_claimed_accuracy`, `RebuttalSubmission` |
+| `rosolver.integrations` | External solver adapters | `SolverAdapter`, `GenericCSVAdapter`, `SciPyAdapter`, `OpenFOAMAdapter`, `FEniCSxAdapter`, `HDF5Adapter`, `VerificationStudy` |
 | `rosolver.io` | Safe YAML/JSON/CSV/NPZ/HDF5 I/O | `Dataset`, `Model`, `Project`, `sha256_file`, `to_jsonable` |
-| `rosolver.reporting` | Reports & V&V plotting | `ScientificReport`, `ReportGenerator`, `REPORT_TYPES`, `plot_simulation`, `plot_validation`, `plot_gci_study`, `plot_mms_convergence`, `plot_conservation_audit` |
+| `rosolver.reporting` | Reports, LaTeX/PDF & V&V plotting | `ScientificReport`, `ReportGenerator`, `LatexReportRenderer`, `render_report_latex`, `compile_latex_to_pdf`, `REPORT_TYPES`, `plot_simulation`, `plot_validation`, `plot_gci_study`, `plot_mms_convergence`, `plot_conservation_audit` |
+| `rosolver.mcp` | AI-native MCP server (`rosolver-mcp`) | 15 deterministic tools, 6 resources, 4 prompts over `stdio` JSON-RPC 2.0 |
 
 Run built-in example suites directly:
 
 ```bash
 python -m examples.heat_transfer_study.run_study --output outputs/heat_transfer_study
+python -m examples.cardiovascular_lifespan_study.run_study --output outputs/cardiovascular_lifespan_study
+python -m examples.ice_nucleation_growth_study.run_study --output outputs/ice_nucleation_growth_study
+python -m examples.pond_freezing_audit_study.run_study --output outputs/pond_freezing_audit_study
+python -m examples.stock_optimization_study.run_study --output outputs/stock_optimization_study
 python -m examples.ch1_reproductions
 python -m examples.icing_turbomachinery
 python -m examples.auto_simulate
@@ -408,9 +414,9 @@ reopened = Project.open("outputs/study")
 replayed = reopened.replay_run(reopened.ledger()[-1].id)
 ```
 
-### 8.2 Generating Scientific Reports (`ScientificReport`, `ReportGenerator`)
+### 8.2 Generating Scientific Reports (`ScientificReport`, `ReportGenerator`, `LatexReportRenderer`)
 
-Supports 8 canonical report scopes (`REPORT_TYPES`): `symbolic_derivation`, `dimensional_analysis`, `calibration`, `numerical_simulation`, `code_verification`, `solution_verification`, `model_validation`, `integrated_project`.
+Supports 10 canonical report scopes (`REPORT_TYPES`): `symbolic_derivation`, `dimensional_analysis`, `calibration`, `numerical_simulation`, `code_verification`, `solution_verification`, `model_validation`, `integrated_project`, `claim_verification`, and `peer_review_letter`. Reports export to Markdown (`.md`), JSON (`.json`), YAML (`.yaml`), LaTeX (`.tex`), and headless PDF (`.pdf`). See [External Adapters & LaTeX Guide](external_adapters_and_latex.md) for LaTeX/PDF options.
 
 ```python
 from rosolver import ReportGenerator
@@ -447,8 +453,16 @@ Every subcommand supports `--json` and deterministic CI exit codes (`0` passed, 
 | `simulate` | Solve ODE/PDE/Stefan model | `rosolver simulate my_proj --t-end 0.5 --n-cells 64` |
 | `verify` | Run GCI, MMS, or conservation checks | `rosolver verify my_proj --method all --t-end 0.2` |
 | `validate-results` | Compare predictions vs experimental data | `rosolver validate-results my_proj --exp-csv exp.csv --field T --u-num 0.01 --u-exp u_T` |
-| `report` | Generate Markdown/JSON/YAML scientific report | `rosolver report my_proj --output reports/final_report.md --manifest` |
+| `report` | Generate Markdown/JSON/YAML/LaTeX/PDF report | `rosolver report my_proj --output reports/final_report.md --manifest` |
+| `claim` | Scientific claim verification & `R1 -> R2` rebuttal workflow (`init`, `audit`, `questions`, `respond`) | `rosolver claim audit my_proj --json` |
+| `mcp` | Launch zero-dependency `rosolver-mcp` stdio server | `rosolver mcp` |
 | `info` | Inspect manifest, counts & integrity status | `rosolver info my_proj --json` |
+
+For deep-dive procedures on Sprints 8–10, see:
+- [External CFD/FEM Adapters & Headless LaTeX/PDF Reporting](external_adapters_and_latex.md)
+- [PySR & Symbolic-Regression Candidate Importer](symbolic_regression_importer.md)
+- [Scientific Claim Verification & Peer-Review Audits (`rosolver.claims`)](claim_verification.md)
+- [MCP Server Guide (`rosolver-mcp`)](mcp_server.md)
 
 ### 9.2 Jupyter Notebook Rich Display
 

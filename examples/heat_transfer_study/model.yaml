@@ -66,6 +66,7 @@ numerics:
     rtol: 1.0e-7
     atol: 1.0e-10
 assumptions:
-  - Homogeneous isotropic medium with constant thermal diffusivity alpha = 0.05 m^2/s.
-  - Zero volumetric heat generation and uniform zero-excess Dirichlet boundaries.
-  - Analytical validation uses exact first-mode Fourier solution T(x, t) = exp(-alpha * pi^2 * t) * sin(pi * x).
+  - "[A1 | Physical] Homogeneous isotropic 1D slab with constant thermal diffusivity alpha = 0.05 m^2/s and zero volumetric heat generation. Validity: small temperature excursion with constant k/(rho*cp). Violated -> nonlinear diffusion d/dx(alpha(T)*dT/dx) required. Verified by: test_benchmark_heat_conduction.py."
+  - "[A2 | Boundary/IC] Uniform zero-excess Dirichlet boundaries T(0, t) = T(1, t) = 0 and sinusoidal initial mode T(x, 0) = sin(pi*x). Validity: x in [0, 1] m, t >= 0 s. Violated -> multi-mode Fourier series or Robin/convective BCs required. Verified by: test_sprint7_flagship_modular_release.py."
+  - "[A3 | Numerical] Second-order Crank-Nicolson FVM discretization with linear reconstruction on uniform cells. Validity: smooth solutions with CFL <= 0.4 and resolved dt. Violated -> order reduction near discontinuities; TVD limiters required. Verified by: mms_study & grid_convergence_study."
+  - "[A4 | Scope] 1D linear heat conduction without phase change, radiation, or internal sources. Validity: single-phase solid slab. Violated -> Stefan1D or coupled source terms required. Verified by: NotAssessed (scope boundary)."
