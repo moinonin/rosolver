@@ -570,7 +570,7 @@ def _run_workflow_cli(argv: Sequence[str]) -> int:
                     spacing_col=args.spacing_col,
                     qoi_col=args.qoi_col,
                 )
-                rep = vs.gci(formal_order=args.formal_order)
+                rep = vs.grid_convergence(formal_order=args.formal_order)
                 sr = standardize_result(rep, kind="gci")
                 proj.record_run("gci", sr, configuration={"csv": Path(args.csv).name})
                 results.append(("gci", sr))

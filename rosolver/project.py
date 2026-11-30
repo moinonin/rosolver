@@ -801,11 +801,19 @@ class Project:
 
         return ClaimAuditEngine.register_manifest(self, manifest)
 
-    def audit_claims(self, manifest: Optional[Any] = None) -> Any:
-        """Execute a deterministic claim-verification audit round on this project."""
+    def audit_claims(
+        self, manifest: Optional[Any] = None, *, resolved_by_claim: Optional[Any] = None
+    ) -> Any:
+        """Execute a deterministic claim-verification audit round on this project.
+
+        ``resolved_by_claim`` maps claim ids to ClarificationRequest ids that
+        have been answered by a rebuttal, so transitions can record closure.
+        """
         from .claims import ClaimAuditEngine
 
-        return ClaimAuditEngine.run_round(self, manifest=manifest)
+        return ClaimAuditEngine.run_round(
+            self, manifest=manifest, resolved_by_claim=resolved_by_claim
+        )
 
     def submit_rebuttal(self, submissions: Sequence[Any]) -> Any:
         """Ingest author rebuttals against open clarification requests and run Round k+1."""

@@ -62,6 +62,21 @@ def _numeric_col(cols: Mapping[str, Any], name: str) -> np.ndarray:
     return np.asarray([float(v) for v in arr if str(v).strip() != ""], dtype=float)
 
 
+def _require_ode_model(project: Any, claim: ClaimSpec) -> Any:
+    """Resolve the registered model needed by model-backed claim kinds.
+
+    Dimensional / scale / qualitative claims do not need a model at all.
+    This helper produces an actionable error for the kinds that do.
+    """
+    try:
+        return project.get_model(name=claim.model_name, verify_hash=True)
+    except Exception as exc:
+        raise type(exc)(
+            f"Claim '{claim.id}' of kind '{getattr(claim.kind, 'value', claim.kind)}' "
+            f"requires a registered ODE model, but none could be resolved: {exc}"
+        ) from exc
+
+
 class ClaimAuditEngine:
     """Stateless orchestrator for deterministic claim auditing on a Rosolver `Project`."""
 
@@ -248,7 +263,7 @@ class ClaimAuditEngine:
         # 3. NUMERICAL_ACCURACY: Error-budget & undeclared scheme audit
         # ------------------------------------------------------------------
         elif claim.kind == ClaimKind.NUMERICAL_ACCURACY:
-            model = project.get_model(name=claim.model_name, verify_hash=True)
+            model = _require_ode_model(project, claim)
             dspec = claim.discretization_spec
             t_end = float(dspec.get("t_end", 1.0))
             n_steps = dspec.get("n_steps")
@@ -295,7 +310,7 @@ class ClaimAuditEngine:
         # 4. CONSERVATION_INVARIANT: Symbolic + discrete ODE invariant check
         # ------------------------------------------------------------------
         elif claim.kind == ClaimKind.CONSERVATION_INVARIANT:
-            model = project.get_model(name=claim.model_name, verify_hash=True)
+            model = _require_ode_model(project, claim)
             ode_sys = model.to_ode_system()
             t_end = float(claim.discretization_spec.get("t_end", 10.0))
             dt_v = float(claim.discretization_spec.get("dt", t_end / 100.0))
@@ -420,15 +435,27 @@ class ClaimAuditEngine:
                     metrics[f"mean_u_{primary_obs}"] = round(se_val, 5)
                     metrics["n_replicates"] = n_rep
 
+                    # Threshold semantics: all threshold keys compare the
+                    # REPLICATE MEAN, never the sample maximum/minimum. The
+                    # `min_*` / `max_*` spellings are retained as legacy
+                    # aliases; `mean_lower_bound_*` / `mean_upper_bound_*`
+                    # are explicit and preferred.
                     passed_thresh = True
-                    if f"min_{primary_obs}" in claim.claimed_metrics:
-                        thr = float(claim.claimed_metrics[f"min_{primary_obs}"])
-                        passed_thresh = mean_val >= thr
-                        metrics["threshold_min"] = thr
-                    if f"max_{primary_obs}" in claim.claimed_metrics:
-                        thr = float(claim.claimed_metrics[f"max_{primary_obs}"])
+                    metrics["threshold_semantics"] = "replicate_mean"
+                    lower_keys = (f"mean_lower_bound_{primary_obs}", f"min_{primary_obs}")
+                    upper_keys = (f"mean_upper_bound_{primary_obs}", f"max_{primary_obs}")
+                    lower_key = next((k for k in lower_keys if k in claim.claimed_metrics), None)
+                    upper_key = next((k for k in upper_keys if k in claim.claimed_metrics), None)
+                    if lower_key is not None:
+                        thr = float(claim.claimed_metrics[lower_key])
+                        passed_thresh = passed_thresh and (mean_val >= thr)
+                        metrics["threshold_lower"] = thr
+                        metrics["threshold_lower_key"] = lower_key
+                    if upper_key is not None:
+                        thr = float(claim.claimed_metrics[upper_key])
                         passed_thresh = passed_thresh and (mean_val <= thr)
-                        metrics["threshold_max"] = thr
+                        metrics["threshold_upper"] = thr
+                        metrics["threshold_upper_key"] = upper_key
 
                     if not passed_thresh:
                         emp_status = VerificationStatus.FAILED

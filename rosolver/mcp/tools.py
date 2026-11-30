@@ -22,6 +22,7 @@ from .._parsing import parse_expr, real_symbol
 from ..data import Dataset
 from ..dimensions import (
     DERIVED_UNIT_TO_DIM,
+    DOMAIN_UNIT_TO_DIM,
     SI_UNIT_TO_DIM,
     UNIT_TO_DIM,
     Dimension,
@@ -273,7 +274,10 @@ def tool_capabilities(args: Mapping[str, Any]) -> Dict[str, Any]:
             set(EXPLICIT_TABLEAUS.keys()) | {"beuler", "cn", "RK45", "RK23", "DOP853", "Radau", "BDF", "LSODA"}
         ),
         "pde_reconstructions": ["constant", "linear", "minmod", "vanleer", "mc", "superbee"],
-        "external_adapters": ["generic_csv", "scipy", "openfoam", "fenicsx", "hdf5"],
+        # File-based adapters reachable via rosolver_import_external. SciPyAdapter
+        # remains available through the Python API for in-memory Trajectory /
+        # PDESolution objects, but has no JSON/stdio file route.
+        "external_adapters": ["generic_csv", "openfoam", "fenicsx", "hdf5"],
         "symbolic_importers": ["pysr_csv", "expressions"],
         "report_types": list(REPORT_TYPES),
         "report_formats": ["markdown", "json", "yaml", "latex", "pdf"],
@@ -281,8 +285,12 @@ def tool_capabilities(args: Mapping[str, Any]) -> Dict[str, Any]:
         "claim_kinds": [k.value for k in ClaimKind],
         "claim_verdicts": [v.value for v in ClaimVerdictKind],
         "base_dimensions": ["M", "L", "T", "I", "Theta", "N", "J", "rad"],
+        "domain_dimensions": ["CUR"],
         "si_prefixes": sorted(_SI_PREFIX_SCALE.keys()),
-        "supported_si_units": sorted(set(UNIT_TO_DIM) | set(DERIVED_UNIT_TO_DIM) | set(SI_UNIT_TO_DIM)),
+        "supported_si_units": sorted(
+            set(UNIT_TO_DIM) | set(DERIVED_UNIT_TO_DIM)
+            | set(SI_UNIT_TO_DIM) | set(DOMAIN_UNIT_TO_DIM)
+        ),
     }
 
 
@@ -849,7 +857,7 @@ def tool_verify(args: Mapping[str, Any]) -> Dict[str, Any]:
                 spacing_col=str(args.get("spacing_col", "h")),
                 qoi_col=str(args.get("qoi_col", "qoi")),
             )
-            rep = vs.gci(
+            rep = vs.grid_convergence(
                 formal_order=float(args["formal_order"]) if args.get("formal_order") is not None else None
             )
         else:
@@ -1093,7 +1101,10 @@ def tool_validate_results(args: Mapping[str, Any]) -> Dict[str, Any]:
         coord_list = [str(coord)] if coord else None
         if args.get("sim_csv"):
             u_map_s = {field_name: str(args["u_num"])} if isinstance(args.get("u_num"), str) else None
-            sim_ds = Dataset.from_csv(str(args["sim_csv"]), coordinates=coord_list, fields=[field_name], uncertainties=u_map_s)
+            sim_ds = Dataset.from_csv(
+                str(args["sim_csv"]), coordinates=coord_list, fields=[field_name],
+                uncertainties=u_map_s, allow_string_columns=True
+            )
             u_num_val = float(args["u_num"]) if isinstance(args.get("u_num"), (int, float)) else None
         elif proj is not None:
             from ..cli import _load_sim_dataset_from_run
@@ -1105,11 +1116,17 @@ def tool_validate_results(args: Mapping[str, Any]) -> Dict[str, Any]:
 
         if args.get("exp_csv"):
             u_map_e = {field_name: str(args["u_exp"])} if isinstance(args.get("u_exp"), str) else None
-            exp_ds = Dataset.from_csv(str(args["exp_csv"]), coordinates=coord_list, fields=[field_name], uncertainties=u_map_e)
+            exp_ds = Dataset.from_csv(
+                str(args["exp_csv"]), coordinates=coord_list, fields=[field_name],
+                uncertainties=u_map_e, allow_string_columns=True
+            )
         elif proj is not None and args.get("exp_dataset"):
             p_exp = proj.get_dataset_path(str(args["exp_dataset"]), verify_hash=True)
             u_map_e = {field_name: str(args["u_exp"])} if isinstance(args.get("u_exp"), str) else None
-            exp_ds = Dataset.from_csv(p_exp, coordinates=coord_list, fields=[field_name], uncertainties=u_map_e)
+            exp_ds = Dataset.from_csv(
+                p_exp, coordinates=coord_list, fields=[field_name],
+                uncertainties=u_map_e, allow_string_columns=True
+            )
         else:
             raise MCPToolError("Provide 'exp_csv' or 'exp_dataset' (with 'project_dir').")
 
@@ -1298,7 +1315,9 @@ def tool_audit_claims(args: Mapping[str, Any]) -> Dict[str, Any]:
         loaded = yaml.safe_load(str(args["manifest_yaml"]))
         manifest = ClaimManifest.from_dict(loaded)
 
-    rec = proj.audit_claims(manifest=manifest)
+    rec = proj.audit_claims(
+        manifest=manifest, resolved_by_claim=args.get("resolved_by_claim")
+    )
     out: Dict[str, Any] = rec.to_dict()
     if args.get("generate_report", True):
         rep = ReportGenerator.from_claim_round(proj, rec, report_type="peer_review_letter")
@@ -1375,7 +1394,7 @@ def _make_external_adapter(adapter_name: str, args: Mapping[str, Any]) -> Any:
             missing_policy=str(args.get("missing_policy", "raise")),
         )
     raise MCPToolError(
-        f"Unsupported external adapter '{adapter_name}'. Choose from: openfoam, fenicsx, hdf5, csv."
+        f"Unsupported external adapter '{adapter_name}'. Choose from: openfoam, fenicsx, hdf5, generic_csv, csv."
     )
 
 
@@ -1919,6 +1938,10 @@ TOOL_SPECIFICATIONS: List[Dict[str, Any]] = [
                 "manifest_dict": {"type": "object"},
                 "output": {"type": "string"},
                 "generate_report": {"type": "boolean"},
+                "resolved_by_claim": {
+                    "type": "object",
+                    "description": "Optional mapping claim_id -> [request_id, ...] marking clarification requests answered by a rebuttal.",
+                },
             },
             "required": ["project_dir"],
         },
@@ -1943,7 +1966,11 @@ TOOL_SPECIFICATIONS: List[Dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "adapter": {"type": "string", "enum": ["openfoam", "fenicsx", "hdf5", "csv"]},
+                "adapter": {
+                    "type": "string",
+                    "enum": ["openfoam", "fenicsx", "hdf5", "generic_csv", "csv"],
+                    "description": "'generic_csv' is the current name for the generic CSV/JSON/NPZ file adapter; 'csv' is a backward-compatible alias.",
+                },
                 "action": {"type": "string", "enum": ["inspect", "gci", "reference_error"]},
                 "source": {"type": "string"},
                 "sources": {"type": "array", "items": {"type": "string"}},
@@ -2055,6 +2082,71 @@ numerics:
   reconstruction: linear
 """
 
+# Annotated reference manifest returned by rosolver://schema/claims.
+_CLAIMS_YAML_EXAMPLE = """# Rosolver ClaimManifest -- annotated field reference
+study_title: Example Manuscript Claim Audit
+source_reference: paper_excerpt.txt
+claims:
+  # ---- equation / dimensional claim -------------------------------------
+  - id: C1_balance_law
+    title: Momentum / vapor-pressure balance
+    kind: equation_law                 # equation_law | dimensional_scaling |
+                                       # numerical_accuracy | conservation_invariant |
+                                       # parameter_calibration | empirical_comparison |
+                                       # qualitative_observation
+    equations: ['rho * a + grad_P = 0']
+    variables_units: {rho: 'kg/m^3', a: 'm/s^2', grad_P: 'Pa/m'}
+    operating_envelope: {rho: [917, 917], a: [7e-14, 9e-14], grad_P: [880, 8850]}
+    characteristic_scales: {}          # optional scale separations
+    metadata: {scale_threshold: 100.0}
+
+  # ---- empirical claim backed by a REGISTERED dataset -------------------
+  - id: C2_empirical_assay
+    title: Solute rejection equivalence
+    kind: qualitative_observation
+    expected_dataset: solute_assay     # MUST match project dataset name;
+                                       # without it the empirical axis is NotAssessed
+    required_observables: ['solute_rejection_pct']
+    claimed_metrics:
+      # IMPORTANT: every threshold compares the REPLICATE MEAN, never the
+      # sample max/min. `min_` and `max_` are legacy aliases of the explicit
+      # `mean_lower_bound_` / `mean_upper_bound_` keys below.
+      mean_upper_bound_solute_rejection_pct: 5.0
+    metadata:
+      coverage_factor: 2.0             # k used in the replicate uncertainty band
+
+  # ---- proof-based structural claim -------------------------------------
+  - id: C3_structural_proof
+    title: OHLCV does not identify resting bid/ask volumes
+    kind: qualitative_observation
+    requires_empirical: false          # optional override; defaults by `kind`
+    metadata:
+      mechanistic_plausible: true      # records an analytic proof on the mechanistic axis
+      mechanistic_note: 'Executed volume gives only B+A=V; the fibre has infinitely many states.'
+
+  # ---- model-backed numerical claim -------------------------------------
+  - id: C4_code_verification
+    title: Discretisation error within budget
+    kind: numerical_accuracy
+    model_name: heat_conduction_1d     # REQUIRED for numerical_accuracy and
+                                       # conservation_invariant claims (model must have ODE equations)
+    discretization_spec: {dt: 0.01, t_end: 1.0, scheme: cn}
+    qoi_field: T
+    claimed_metrics: {rel_error: 0.01}
+
+# RebuttalSubmission (rosolver_submit_rebuttal / rebuttal_path):
+#   request_id: CR-R1-001
+#   claim_id: C2_empirical_assay
+#   response_type: dataset_upload
+#   dataset_path: /absolute/path/to/replicate_assay.csv
+#   dataset_name: solute_assay
+#   author_note: 'Replicate measurements with u_ uncertainty column.'
+# Required dataset columns for an empirical observation:
+#   sample_id, <observable>, u_<observable>
+# The same CSV can be passed to rosolver_validate_results via sim_csv/exp_csv
+# (identifier columns are retained, not rejected).
+"""
+
 
 def list_mcp_resources() -> List[Dict[str, Any]]:
     return [
@@ -2126,8 +2218,10 @@ def read_mcp_resource(uri: str) -> Tuple[str, str]:
             json.dumps(
                 {
                     "base_dimensions": ["M", "L", "T", "I", "Theta", "N", "J", "rad"],
+        "domain_dimensions": ["CUR"],
                     "si_prefixes": {k: v for k, v in sorted(_SI_PREFIX_SCALE.items())},
                     "si_units": {k: v for k, v in sorted(SI_UNIT_TO_DIM.items())},
+                    "domain_units": {k: v for k, v in sorted(DOMAIN_UNIT_TO_DIM.items())},
                 },
                 indent=2,
             ),
@@ -2152,25 +2246,7 @@ def read_mcp_resource(uri: str) -> Tuple[str, str]:
             ),
         )
     if uri == "rosolver://schema/claims":
-        return (
-            "text/yaml",
-            (
-                "study_title: Example Manuscript Claim Audit\n"
-                "source_reference: paper_excerpt.txt\n"
-                "claims:\n"
-                "  - id: C1_balance_law\n"
-                "    title: Momentum / vapor-pressure balance\n"
-                "    kind: equation_law\n"
-                "    equations: ['rho * a + grad_P = 0']\n"
-                "    variables_units: {rho: 'kg/m^3', a: 'm/s^2', grad_P: 'Pa/m'}\n"
-                "    operating_envelope: {rho: [917, 917], a: [7e-14, 9e-14], grad_P: [880, 8850]}\n"
-                "  - id: C2_empirical_assay\n"
-                "    title: Solute rejection equivalence\n"
-                "    kind: qualitative_observation\n"
-                "    required_observables: ['solute_rejection_pct']\n"
-                "    claimed_metrics: {min_solute_rejection_pct: 90.0}\n"
-            ),
-        )
+        return "text/yaml", _CLAIMS_YAML_EXAMPLE
     if uri == "rosolver://schema/adapters":
         import json
 
@@ -2182,7 +2258,8 @@ def read_mcp_resource(uri: str) -> Tuple[str, str]:
                         "openfoam": ["postProcessing/ sample (.xy, .csv, .dat)", "residuals.dat", "system/controlDict"],
                         "fenicsx": ["ParaView VTK-CSV (.csv)", "Legacy ASCII VTK (.vtk)", "XML VTU (.vtu)", "Inline XDMF (.xdmf)"],
                         "hdf5": ["Flat or hierarchical HDF5 (.h5, .hdf5) via rosolver[io]"],
-                        "csv": ["Generic CSV, JSON, NPZ exports"],
+                        "generic_csv": ["Generic CSV, JSON, NPZ exports (current adapter name)"],
+                        "csv": ["Backward-compatible alias of generic_csv"],
                     },
                     "multi_grid_reducers": ["mean", "max", "min", "l2", "first", "last"],
                     "symbolic_screening_stages": [

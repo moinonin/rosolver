@@ -86,6 +86,20 @@ SI_UNIT_TO_DIM: Dict[str, Dict[str, int]] = {
     "ppm": {},
 }
 
+# Non-physical domain units accepted in strict unit mode so that financial and
+# economic models can share the same unit policy as physical models. ``CUR``
+# is a domain base dimension, kept separate from the SI bases so that
+# Buckingham-Pi and dimensional audits are unaffected.
+DOMAIN_UNIT_TO_DIM: Dict[str, Dict[str, int]] = {
+    "CUR": {"CUR": 1},
+    "currency": {"CUR": 1},
+    "USD": {"CUR": 1},
+    "USDT": {"CUR": 1},
+    "EUR": {"CUR": 1},
+    "GBP": {"CUR": 1},
+    "JPY": {"CUR": 1},
+}
+
 # Multiplicative scale factor to canonical SI base units (kg, m, s, A, K, mol, cd, rad)
 _SI_UNIT_BASE_SCALE: Dict[str, float] = {
     "kg": 1.0,
@@ -163,6 +177,8 @@ _LOWERCASE_SI_HINT_TOKENS = frozenset(
 
 def _resolve_si_unit_atom(ident: str) -> Optional[Tuple[Dimension, float, float]]:
     """Resolve an SI unit identifier (with optional metric prefix) to ``(Dimension, si_scale, si_offset)``."""
+    if ident in DOMAIN_UNIT_TO_DIM:
+        return Dimension.from_dict(DOMAIN_UNIT_TO_DIM[ident]), 1.0, 0.0
     if ident in SI_UNIT_TO_DIM:
         dim = Dimension.from_dict(SI_UNIT_TO_DIM[ident])
         scale = _SI_UNIT_BASE_SCALE.get(ident, 1.0)

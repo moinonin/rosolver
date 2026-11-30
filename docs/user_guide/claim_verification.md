@@ -53,6 +53,67 @@ rosolver claim respond my_review --rebuttal rebuttal_r2.yaml --output reports/re
 
 ---
 
+## 4.1 ClaimManifest field reference (annotated)
+
+The canonical annotated example is returned by the MCP resource
+`rosolver://schema/claims`. The fields most often missed are:
+
+| Field | Applies to | Meaning |
+|---|---|---|
+| `expected_dataset` | empirical / qualitative claims | Name of a dataset already registered in the `Project`. **Without it the empirical axis is `NotAssessed`**, even if a CSV exists on disk. |
+| `required_observables` | empirical claims | Column names read from that dataset; the first one is the primary observable. |
+| `claimed_metrics` | empirical claims | Thresholds on the **replicate mean** (see below). |
+| `metadata.mechanistic_plausible` + `mechanistic_note` | proof-based claims | Records an analytic proof on the mechanistic axis. Without equations this is the way to obtain a mechanistic `Passed`. |
+| `requires_empirical` | all claims | Optional override. Defaults to `true` for `empirical_comparison`, `qualitative_observation`, `parameter_calibration`; set `false` for purely analytic claims. |
+| `metadata.coverage_factor` | empirical claims | Coverage factor `k` in the replicate uncertainty band (default `2.0`). |
+| `metadata.scale_threshold` | equation claims | Scale separation threshold (default `100`). |
+| `model_name`, `discretization_spec`, `qoi_field` | `numerical_accuracy`, `conservation_invariant` | **Required.** These claim kinds resolve a registered `Model`; the model must contain at least one ODE equation. Other claim kinds need no model. |
+
+### Threshold semantics
+
+All empirical thresholds compare the **replicate mean**, never the sample
+maximum or minimum:
+
+- `mean_upper_bound_<obs>: v` (or legacy `max_<obs>: v`) requires `mean(<obs>) <= v`.
+- `mean_lower_bound_<obs>: v` (or legacy `min_<obs>: v`) requires `mean(<obs>) >= v`.
+
+The verdict metrics report `threshold_semantics: replicate_mean` together
+with the resolved key and value, so the comparison is auditable.
+
+### Empirical dataset CSV contract
+
+A replicate assay needs columns `sample_id`, `<observable>`, and
+`u_<observable>` (at least 3 rows, 3 replicates). Identifier columns may be
+strings. `rosolver_validate_results` now retains such columns via
+`allow_string_columns=True`, so the **same CSV** can be used for both the
+claim audit and a validation comparison.
+
+### Rebuttal worked example
+
+```python
+from rosolver import Project
+from rosolver.claims import RebuttalSubmission
+
+proj = Project.open("my_review")
+req_id = "CR-R1-001"          # from claims/clarifications_open.json
+sub = RebuttalSubmission(
+    request_id=req_id,
+    claim_id="C2_empirical_assay",
+    response_type="dataset_upload",
+    dataset_path="/absolute/path/to/replicate_assay.csv",
+    dataset_name="solute_assay",
+    author_note="Replicate measurements with u_ uncertainty column.",
+)
+round2 = proj.submit_rebuttal([sub])
+```
+
+Via MCP use `rosolver_submit_rebuttal` with `submissions=[...]`, then
+`rosolver_audit_claims` with `resolved_by_claim={"C2_empirical_assay": [req_id]}`
+if you need the transition record to mark the request closed. The
+`submit_rebuttal` tool already advances to round R2 automatically.
+
+---
+
 ## 5. References & Linked Verification Tests
 
 - **References**: ASME V&V 20-2009; Celik et al. (2008), *ASME J. Fluids Eng.* 130; Roache (1998), *Verification and Validation in Computational Science and Engineering*; Buckingham (1914).

@@ -70,7 +70,7 @@ Unlike a raw CLI wrapper, every computational tool supports **both** instant **s
 | `rosolver_check_scales` | Buckingham-$\Pi$ scale-separation, term magnitude balance, normalization shortcut & Euler homogeneity audit | `equation`, `dims`, `characteristic_scales`, optional `normalization_check` / `homogeneity_check` |
 | `rosolver_audit_claims` | Deterministic two-axis scientific claim audit (Mechanistic Fidelity + Empirical Concordance) & referee question generation | `manifest_yaml` / `manifest_dict` / `manifest_path` / `project_dir` |
 | `rosolver_submit_rebuttal` | Stateful `R1 -> R2` author-rebuttal ingestion and deterministic re-verification with anti-override invariants | `project_dir`, `rebuttal_yaml` / `rebuttal_dict` / `rebuttal_path` |
-| `rosolver_import_external` | Ingest OpenFOAM `postProcessing/`, FEniCSx VTK/XDMF/CSV, or HDF5 solver outputs + optional multi-grid Roache/Celik GCI | `adapter` (`openfoam` \| `fenicsx` \| `hdf5` \| `csv`), `path` / `case_dirs`, `spacings`, `field`, `qoi` |
+| `rosolver_import_external` | Ingest OpenFOAM `postProcessing/`, FEniCSx VTK/XDMF/CSV, HDF5, or generic CSV/JSON/NPZ solver outputs + optional multi-grid Roache/Celik GCI | `adapter` (`openfoam` \| `fenicsx` \| `hdf5` \| `generic_csv`; `csv` is a backward-compatible alias), `source` / `sources`, `spacings`, `field`, `reducer` |
 | `rosolver_screen_candidates` | 4-stage PySR / symbolic-regression Pareto-front screening (AST -> dimensions -> scales -> WLS/BIC) + `ClaimManifest` export | `pysr_csv` or `expressions`, `target`, `dims`, optional `characteristic_scales`, `data` |
 
 ---
@@ -90,3 +90,88 @@ Unlike a raw CLI wrapper, every computational tool supports **both** instant **s
 - `audit_external_solver` — Guides an AI agent through external CSV/OpenFOAM/FEniCSx/HDF5 Roache/Celik GCI & experimental `ValidationStudy`.
 - `peer_review_manuscript` — Guides an AI agent through extracting a `ClaimManifest`, running `rosolver_check_scales` & `rosolver_audit_claims`, issuing clarification requests, and re-verifying `R1 -> R2` rebuttals.
 - `screen_symbolic_candidates` — Guides an AI agent through 4-stage `rosolver_screen_candidates` Pareto screening of PySR or inline symbolic expressions.
+
+---
+
+## 4. Parameter cookbook (worked MCP calls)
+
+Common parameter mistakes and the exact spellings accepted by the tools:
+
+### `rosolver_import_external` (CSV exports)
+
+- The coordinate parameter is **`coordinate`** (singular string), not `coordinates`.
+- Fields are a list: `fields=["T"]`.
+- Multi-grid GCI needs `sources` (a list of paths), `spacings`, `field`, and a
+  `reducer` such as `"l2"` or `"mean"`.
+
+```python
+# "csv" remains accepted as a legacy alias of "generic_csv".
+await tools.rosolver.rosolver_import_external({
+    "adapter": "generic_csv", "action": "inspect",
+    "source": "/path/T_n160.csv",
+    "coordinate": "x", "fields": ["T"],
+})
+await tools.rosolver.rosolver_import_external({
+    "adapter": "generic_csv", "action": "gci",
+    "sources": ["/path/T_n40.csv", "/path/T_n80.csv", "/path/T_n160.csv"],
+    "spacings": [0.025, 0.0125, 0.00625],
+    "field": "T", "reducer": "l2", "formal_order": 2.0,
+    "project_dir": "/path/to/project",
+})
+```
+
+### `rosolver_verify` (external mesh-study CSV)
+
+- `csv_path` with `spacing_col` (default `h`) and `qoi_col` (default `qoi`)
+  runs the Roache/Celik GCI on a converged, non-vanishing QoI.
+- A QoI that tends to zero (e.g. raw L2 error values) correctly returns
+  `Failed` with `GCI_fine exceeds tolerance`; use a normalised QoI instead.
+
+```python
+await tools.rosolver.rosolver_verify({
+    "method": "gci", "csv_path": "/path/mesh_study.csv",
+    "spacing_col": "h", "qoi_col": "qoi", "formal_order": 2.0,
+})
+```
+
+### `rosolver_validate_results`
+
+- Inline arrays: `simulation=[...]`, `experiment=[...]`.
+- Uncertainties: `u_num`, `u_exp`, `u_input`; coverage: `coverage_factor`.
+- CSV mode: `sim_csv` / `exp_csv` / `exp_dataset` plus `field` and optional
+  `coord`. Identifier columns such as `sample_id` are retained, not rejected.
+- Project mode needs a simulation run: `project_dir` + `run_id`.
+
+```python
+await tools.rosolver.rosolver_validate_results({
+    "simulation": sim, "experiment": ref,
+    "u_num": u_num, "u_exp": u_exp,
+    "coverage_factor": 2.0, "study_name": "external solver vs analytical",
+})
+```
+
+### `rosolver_report` and `rosolver_audit_claims`
+
+- The output parameter is **`output`** (not `output_path`). Relative paths are
+  resolved inside the project directory.
+- `rosolver_audit_claims` accepts `manifest_path`, `manifest_yaml`, or
+  `manifest_dict`, plus an optional `resolved_by_claim` mapping for closing
+  clarification requests.
+
+```python
+await tools.rosolver.rosolver_report({
+    "project_dir": dir, "report_type": "integrated_project",
+    "format": "markdown", "output": "reports/final_report.md",
+})
+await tools.rosolver.rosolver_audit_claims({
+    "project_dir": dir,
+    "resolved_by_claim": {"C2_empirical_assay": ["CR-R1-001"]},
+})
+```
+
+### Units and custom domains
+
+`Dimension.from_unit(..., strict=True)` accepts physical SI units plus domain
+currency units `CUR`, `USD`, `USDT`, `EUR`, `GBP`, `JPY`. They map to the
+dimension base `CUR`, so financial models and physical models share one unit
+policy. See `rosolver://units/supported` for the full list.

@@ -130,6 +130,9 @@ class Dataset(ResultMixin):
     boundary_conditions: Optional[Dict[str, Any]] = None
     initial_conditions: Optional[Dict[str, Any]] = None
     provenance: Dict[str, Any] = field(default_factory=dict)
+    # Non-numeric identifier columns retained when a CSV is loaded with
+    # ``allow_string_columns=True`` (e.g. sample_id in replicate assays).
+    string_columns: Dict[str, List[str]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.coordinates = {k: np.asarray(v, dtype=float) for k, v in self.coordinates.items()}
@@ -333,42 +336,67 @@ class Dataset(ResultMixin):
         missing_policy: str = "raise",
         mesh_metadata: Optional[Mapping[str, Any]] = None,
         solver_metadata: Optional[Mapping[str, Any]] = None,
+        allow_string_columns: bool = False,
     ) -> "Dataset":
+        """Load a CSV table.
+
+        ``allow_string_columns=True`` keeps identifier columns (e.g.
+        ``sample_id``) as strings in ``Dataset.string_columns`` instead of
+        rejecting them. Numeric columns keep their usual float arrays, so the
+        same replicate-assay CSV can be used both by the claim-audit engine
+        and by ``rosolver_validate_results``.
+        """
         if missing_policy not in ("raise", "drop", "nan", "mask"):
             raise ValueError("missing_policy must be 'raise', 'drop', 'nan', or 'mask'.")
         src = Path(path)
         if not src.exists():
             raise FileNotFoundError(f"CSV file not found: '{src}'.")
 
-        cols: Dict[str, List[float]] = {}
         with src.open("r", newline="", encoding="utf-8") as fh:
             reader = csv.DictReader(fh, delimiter=delimiter)
             if not reader.fieldnames:
                 raise ValueError(f"CSV file '{src}' has no header row.")
-            headers = [h.strip() for h in reader.fieldnames if h is not None]
-            for h in headers:
-                cols[h] = []
-            for row_idx, row in enumerate(reader, start=2):
-                for h_raw in reader.fieldnames:
-                    if h_raw is None:
-                        continue
-                    h = h_raw.strip()
-                    raw_val = (row.get(h_raw) or "").strip()
-                    if raw_val == "" or raw_val.lower() in ("nan", "na", "null", "none"):
-                        if missing_policy == "raise":
-                            raise ValueError(f"Missing value in '{src}' row {row_idx}, column '{h}'.")
-                        cols[h].append(float("nan"))
-                    else:
-                        try:
-                            cols[h].append(float(raw_val))
-                        except ValueError as exc:
-                            if missing_policy == "raise":
-                                raise ValueError(
-                                    f"Non-numeric value '{raw_val}' in '{src}' row {row_idx}, column '{h}'."
-                                ) from exc
-                            cols[h].append(float("nan"))
+            raw_headers = [h for h in reader.fieldnames if h is not None]
+            headers = [h.strip() for h in raw_headers]
+            raw_by_header = {h.strip(): h for h in raw_headers}
+            raw_rows = list(reader)
 
-        return cls.from_mapping(
+        null_tokens = ("", "nan", "na", "null", "none")
+        cols: Dict[str, List[float]] = {}
+        string_cols: Dict[str, List[str]] = {}
+        for h in headers:
+            raw_h = raw_by_header[h]
+            values = [(row.get(raw_h) or "").strip() for row in raw_rows]
+            numeric = True
+            for v in values:
+                if v.lower() in null_tokens:
+                    continue
+                try:
+                    float(v)
+                except ValueError:
+                    numeric = False
+                    break
+            if not numeric and allow_string_columns:
+                string_cols[h] = values
+                continue
+            parsed: List[float] = []
+            for v in values:
+                if v.lower() in null_tokens:
+                    if missing_policy == "raise":
+                        raise ValueError(f"Missing value in '{src.name}', column '{h}'.")
+                    parsed.append(float("nan"))
+                else:
+                    try:
+                        parsed.append(float(v))
+                    except ValueError as exc:
+                        if missing_policy == "raise":
+                            raise ValueError(
+                                f"Non-numeric value '{v}' in '{src.name}', column '{h}'."
+                            ) from exc
+                        parsed.append(float("nan"))
+            cols[h] = parsed
+
+        ds = cls.from_mapping(
             cols,
             name=name or src.stem,
             coordinates=coordinates,
@@ -380,6 +408,8 @@ class Dataset(ResultMixin):
             solver_metadata=solver_metadata,
             provenance={"source_path": src.name, "format": "csv", "sha256": _sha256_path(src)},
         )
+        ds.string_columns = string_cols
+        return ds
 
     @classmethod
     def from_json(
