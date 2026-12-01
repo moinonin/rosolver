@@ -91,6 +91,7 @@ class GenericCSVAdapter(SolverAdapter):
                     uncertainties=self.uncertainties,
                     units=self.units,
                     missing_policy=self.missing_policy,
+                    allow_string_columns=True,
                 )
         ds.mesh_metadata = {
             "n_points": ds.n_rows,

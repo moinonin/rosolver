@@ -66,13 +66,40 @@ def load_tabular_csv(
     if not raw_rows:
         return {h: np.array([], dtype=float) for h in headers}
 
+    null_tokens = ("", "nan", "na", "null", "none")
     parsed_cols: Dict[str, List[Any]] = {h: [] for h in headers}
     is_string_col: Dict[str, bool] = {h: False for h in headers}
 
-    for row_idx, row in enumerate(raw_rows, start=2):
-        for h_raw, h in zip(raw_headers, headers):
-            cell = (row.get(h_raw) or "").strip()
-            if cell == "" or cell.lower() in ("nan", "na", "null", "none"):
+    for h_raw, h in zip(raw_headers, headers):
+        cells = [(row.get(h_raw) or "").strip() for row in raw_rows]
+        n_numeric = 0
+        n_string = 0
+        for cell in cells:
+            if cell.lower() in null_tokens:
+                continue
+            try:
+                if np.isfinite(float(cell)):
+                    n_numeric += 1
+                else:
+                    n_numeric += 1
+            except ValueError:
+                n_string += 1
+
+        # Only treat a column as a string identifier column when NO cell is numeric
+        # (prevents a single stray typo like '-' from demoting an entire numeric variable to strings).
+        if allow_string_columns and n_string > 0 and n_numeric == 0:
+            is_string_col[h] = True
+            for cell in cells:
+                if cell.lower() in null_tokens:
+                    if missing_policy == "raise":
+                        raise ValueError(f"Missing value in '{src.name}', column '{h}'.")
+                    parsed_cols[h].append(None)
+                else:
+                    parsed_cols[h].append(cell)
+            continue
+
+        for row_idx, cell in enumerate(cells, start=2):
+            if cell.lower() in null_tokens:
                 if missing_policy == "raise":
                     raise ValueError(f"Missing value in '{src.name}' row {row_idx}, column '{h}'.")
                 parsed_cols[h].append(None)
@@ -80,15 +107,11 @@ def load_tabular_csv(
                 try:
                     parsed_cols[h].append(float(cell))
                 except ValueError as exc:
-                    if allow_string_columns:
-                        is_string_col[h] = True
-                        parsed_cols[h].append(cell)
-                    elif missing_policy == "raise":
+                    if missing_policy == "raise":
                         raise ValueError(
                             f"Non-numeric value '{cell}' in '{src.name}' row {row_idx}, column '{h}'."
                         ) from exc
-                    else:
-                        parsed_cols[h].append(None)
+                    parsed_cols[h].append(None)
 
     n_rows = len(raw_rows)
     keep_mask = np.ones(n_rows, dtype=bool)
@@ -361,22 +384,34 @@ class Dataset(ResultMixin):
             raw_by_header = {h.strip(): h for h in raw_headers}
             raw_rows = list(reader)
 
+        explicit_numeric: set[str] = set(_as_name_list(coordinates)) | set(_as_name_list(fields))
+        if isinstance(uncertainties, Mapping):
+            explicit_numeric.update(str(v) for v in uncertainties.values())
+        elif uncertainties is not None:
+            explicit_numeric.update(_as_name_list(uncertainties))
+
         null_tokens = ("", "nan", "na", "null", "none")
         cols: Dict[str, List[float]] = {}
         string_cols: Dict[str, List[str]] = {}
         for h in headers:
             raw_h = raw_by_header[h]
             values = [(row.get(raw_h) or "").strip() for row in raw_rows]
-            numeric = True
+            n_numeric = 0
+            n_string = 0
             for v in values:
                 if v.lower() in null_tokens:
                     continue
                 try:
                     float(v)
+                    n_numeric += 1
                 except ValueError:
-                    numeric = False
-                    break
-            if not numeric and allow_string_columns:
+                    n_string += 1
+            if (
+                allow_string_columns
+                and h not in explicit_numeric
+                and n_string > 0
+                and n_numeric == 0
+            ):
                 string_cols[h] = values
                 continue
             parsed: List[float] = []

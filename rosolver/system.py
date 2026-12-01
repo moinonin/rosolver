@@ -210,6 +210,10 @@ class System:
           ["g = fn(a, b, c)", "b = fn(f; grav)"]
         """
         sys = cls()
+        if isinstance(relations, str):
+            relations = [relations]
+        if isinstance(constants, str):
+            constants = [constants]
         const_set = set(constants or [])
         if dims:
             for name, d in dims.items():

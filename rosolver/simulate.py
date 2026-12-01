@@ -113,8 +113,12 @@ def simulate(
     if x_name not in symbols:
         raise KeyError(f"Swept variable '{x_name}' does not appear in the equation (symbols: {sorted(symbols)}).")
 
-    fixed: Dict[str, float] = dict(values or {})
-    fam = {k: list(v) for k, v in (family or {}).items()}
+    fixed: Dict[str, float] = {str(k): float(v) for k, v in (values or {}).items()}
+    fam_in = family or {}
+    fam = {
+        str(k): ([float(v)] if isinstance(v, (int, float, str)) else [float(x) for x in v])
+        for k, v in fam_in.items()
+    }
     assumed: Dict[str, float] = {}
     for p in free:
         pn = str(p)

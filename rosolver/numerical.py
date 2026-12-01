@@ -226,6 +226,8 @@ class NumericalSolver:
             raise TypeError(f"Unsupported model type: {type(model)}")
 
         if free_params is not None:
+            if isinstance(free_params, (str, sp.Symbol)):
+                free_params = [free_params]
             sym_pool = {s.name: s for s in rhs.free_symbols if isinstance(s, sp.Symbol)}
             resolved_p: List[sp.Symbol] = []
             for p in free_params:
@@ -432,7 +434,7 @@ class NumericalSolver:
 
         if fixed_params:
             sym_map = {str(s): s for s in rhs.free_symbols}
-            subs_fixed = {sym_map[k]: sp.Float(v) for k, v in fixed_params.items() if k in sym_map}
+            subs_fixed = {sym_map[k]: sp.Float(float(v)) for k, v in fixed_params.items() if k in sym_map}
             rhs = rhs.subs(subs_fixed)
             param_syms = [p for p in param_syms if str(p) not in fixed_params]
 

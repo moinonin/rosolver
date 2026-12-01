@@ -11,6 +11,7 @@ for LLM context windows.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -87,6 +88,49 @@ def _downsample_1d(arr: np.ndarray, max_points: int = 64) -> Dict[str, Any]:
             "preview": preview,
         }
     )
+
+
+def _as_str_list(val: Any) -> Optional[List[str]]:
+    """Normalize a string or sequence (or JSON-encoded list string) into List[str] without splitting characters."""
+    if val is None:
+        return None
+    if isinstance(val, str):
+        s = val.strip()
+        if s.startswith("[") and s.endswith("]"):
+            try:
+                parsed = json.loads(s)
+                if isinstance(parsed, list):
+                    return [str(x) for x in parsed]
+            except Exception:
+                pass
+        return [val]
+    return [str(x) for x in val]
+
+
+def _as_mapping(val: Any, name: str) -> Optional[Mapping[str, Any]]:
+    """Accept a Mapping or JSON-encoded object string."""
+    if val is None:
+        return None
+    if isinstance(val, str):
+        s = val.strip()
+        if s.startswith("{") and s.endswith("}"):
+            try:
+                parsed = json.loads(s)
+                if isinstance(parsed, Mapping):
+                    return parsed
+            except Exception:
+                pass
+    if isinstance(val, Mapping):
+        return val
+    raise MCPToolError(f"'{name}' must be an object mapping.")
+
+
+def _coerce_float_map(val: Any, name: str = "params") -> Optional[Dict[str, Any]]:
+    """Coerce numeric parameter/state mappings from stringified JSON numbers to float."""
+    m = _as_mapping(val, name)
+    if m is None:
+        return None
+    return {str(k): (v if callable(v) else float(v)) for k, v in m.items()}
 
 
 def _parse_dim_entry(raw: str) -> Dimension:
@@ -202,9 +246,8 @@ def _resolve_model(args: Mapping[str, Any]) -> Tuple[Model, Optional[Project]]:
 
 def _load_data_columns(args: Mapping[str, Any], proj: Optional[Project] = None) -> Dict[str, np.ndarray]:
     if args.get("data"):
-        raw = args["data"]
-        if not isinstance(raw, Mapping):
-            raise MCPToolError("'data' must be an object mapping column names to numeric arrays.")
+        raw = _as_mapping(args["data"], "data")
+        assert raw is not None
         return {str(k): np.asarray(v, dtype=float) for k, v in raw.items()}
     path_str = args.get("data_path") or args.get("csv_path")
     if not path_str and args.get("dataset_name") and proj is not None:
@@ -224,7 +267,11 @@ def _load_data_columns(args: Mapping[str, Any], proj: Optional[Project] = None) 
     elif ext == ".npz":
         ds = Dataset.from_numpy(p)
     else:
-        ds = Dataset.from_csv(p, missing_policy=str(args.get("missing_policy", "raise")))
+        ds = Dataset.from_csv(
+            p,
+            missing_policy=str(args.get("missing_policy", "raise")),
+            allow_string_columns=True,
+        )
     out: Dict[str, np.ndarray] = dict(ds.coordinates)
     out.update(ds.fields)
     for f_k, u_arr in ds.uncertainties.items():
@@ -380,16 +427,16 @@ def tool_formulate(args: Mapping[str, Any]) -> Dict[str, Any]:
         rates_in = args.get("rate_identities")
         rates = [tuple(r) for r in rates_in] if rates_in else None
         res = rosolver.formulate(
-            relations=list(rels),
+            relations=_as_str_list(rels) or [],
             target=str(target),
             wrt=args.get("wrt"),
-            dims=args.get("dims"),
-            constants=args.get("constants"),
+            dims=_as_mapping(args.get("dims"), "dims"),
+            constants=_as_str_list(args.get("constants")),
             rate_identities=rates,  # type: ignore[arg-type]
             zero_initials=bool(args.get("zero_initials", False)),
             unit_constants=bool(args.get("unit_constants", False)),
             include_saturating=bool(args.get("include_saturating", False)),
-            templates=args.get("templates"),
+            templates=_as_str_list(args.get("templates")),
         )
         run_id = None
 
@@ -508,11 +555,11 @@ def tool_calibrate(args: Mapping[str, Any]) -> Dict[str, Any]:
     if mode in ("rank_candidates", "sparse_pi"):
         if args.get("relations"):
             deriv = rosolver.formulate(
-                relations=list(args["relations"]),
+                relations=_as_str_list(args["relations"]) or [],
                 target=str(args["target"]),
                 wrt=args.get("wrt"),
-                dims=args.get("dims"),
-                constants=args.get("constants"),
+                dims=_as_mapping(args.get("dims"), "dims"),
+                constants=_as_str_list(args.get("constants")),
                 zero_initials=bool(args.get("zero_initials", False)),
                 include_saturating=bool(args.get("include_saturating", True)),
             )
@@ -560,13 +607,14 @@ def tool_calibrate(args: Mapping[str, Any]) -> Dict[str, Any]:
         else:
             default_tgt = str(args.get("target", "y"))
             eq_obj = sp.Eq(real_symbol(default_tgt), parse_expr(eq_str))
-        bounds = {str(k): (float(v[0]), float(v[1])) for k, v in (args.get("bounds") or {}).items()} or None
+        bounds_in = _as_mapping(args.get("bounds"), "bounds") or {}
+        bounds = {str(k): (float(v[0]), float(v[1])) for k, v in bounds_in.items()} or None
         fit_res = NumericalSolver.fit(
             eq_obj,
             col_map,
             target_col=args.get("target") or default_tgt,
-            free_params=args.get("free_params"),
-            fixed_params=args.get("fixed_params"),
+            free_params=_as_str_list(args.get("free_params")),
+            fixed_params=_coerce_float_map(args.get("fixed_params"), "fixed_params"),
             weights=weights,
             sigma_y=sigma_y,
             bounds=bounds,
@@ -652,8 +700,8 @@ def tool_simulate(args: Mapping[str, Any]) -> Dict[str, Any]:
         return summary_data
 
     if solver_kind == "ode":
-        rhs = args.get("rhs")
-        y0 = args.get("y0")
+        rhs = _as_mapping(args.get("rhs"), "rhs")
+        y0 = _coerce_float_map(args.get("y0"), "y0")
         if not isinstance(rhs, Mapping) or not isinstance(y0, Mapping):
             raise MCPToolError("solver='ode' requires 'rhs' and 'y0' mappings.")
         ode = ODESystem(rhs, indep=str(args.get("indep", "t")))
@@ -669,8 +717,8 @@ def tool_simulate(args: Mapping[str, Any]) -> Dict[str, Any]:
         ] or None
         traj = ode.solve(
             t_span=(float(t_span_in[0]), float(t_span_in[1])),
-            y0={str(k): float(v) for k, v in y0.items()},
-            params=args.get("params"),
+            y0=y0,
+            params=_coerce_float_map(args.get("params"), "params"),
             method=str(args.get("method", "RK45")),
             dt=float(args["dt"]) if args.get("dt") is not None else None,
             n_out=int(args.get("n_out", 100)),
@@ -711,7 +759,7 @@ def tool_simulate(args: Mapping[str, Any]) -> Dict[str, Any]:
             t_end=float(t_span_in[1]),
             initial=args.get("initial", "0.0"),
             bc=_build_pde_bc(args.get("bc")),
-            params=args.get("params"),
+            params=_coerce_float_map(args.get("params"), "params"),
             scheme=str(args.get("method") or args.get("scheme") or "ssprk3"),
             dt=float(args["dt"]) if args.get("dt") is not None else None,
             cfl=float(args.get("cfl", 0.4)),
@@ -806,20 +854,20 @@ def tool_simulate(args: Mapping[str, Any]) -> Dict[str, Any]:
 
     if solver_kind == "sweep":
         deriv = rosolver.formulate(
-            relations=list(args["relations"]),
+            relations=_as_str_list(args["relations"]) or [],
             target=str(args["target"]),
             wrt=args.get("wrt"),
-            dims=args.get("dims"),
-            constants=args.get("constants"),
+            dims=_as_mapping(args.get("dims"), "dims"),
+            constants=_as_str_list(args.get("constants")),
             zero_initials=bool(args.get("zero_initials", True)),
         )
-        sw_raw = args.get("sweep") or {}
+        sw_raw = _as_mapping(args.get("sweep"), "sweep") or {}
         sweep_spec = {str(k): (float(v[0]), float(v[1]), int(v[2])) for k, v in sw_raw.items()}
         sim = simulate(
             deriv,
             sweep=sweep_spec,
-            values=args.get("values"),
-            family=args.get("family"),
+            values=_coerce_float_map(args.get("values"), "values"),
+            family=_as_mapping(args.get("family"), "family"),
             candidate=args.get("candidate"),
         )
         if args.get("csv_path"):
@@ -902,12 +950,12 @@ def tool_verify(args: Mapping[str, Any]) -> Dict[str, Any]:
                 source=args.get("source", 0),
             )
             dom = tuple(float(x) for x in (args.get("domain") or [0.0, 1.0]))
-            p_vals = args.get("params")
+            p_vals = _coerce_float_map(args.get("params"), "params")
         else:
             model, proj = _resolve_model(args)
             law = model.to_conservation_law()
             dom = model.numerics.domain or (0.0, 1.0)
-            p_vals = model.parameter_values(args.get("params"))
+            p_vals = model.parameter_values(_coerce_float_map(args.get("params"), "params"))
         fld0 = law.fields[0]
         exact = args.get("exact") or f"exp(-{law.t.name}) * sin(pi * {law.x.name})"
         bc_kind = str(args.get("bc_kind") or ("dirichlet" if "sin(pi" in str(exact) else "periodic"))
@@ -932,16 +980,22 @@ def tool_verify(args: Mapping[str, Any]) -> Dict[str, Any]:
     if method == "timestep":
         dts = [float(d) for d in (args.get("dts") or [0.1, 0.05, 0.025])]
         if args.get("rhs"):
-            ode = ODESystem(args["rhs"])
+            ode = ODESystem(_as_mapping(args["rhs"], "rhs") or {})
             t_span_in = args.get("t_span") or [0.0, 1.0]
+            y0_raw = args["y0"]
+            y0_coerced = (
+                _coerce_float_map(y0_raw, "y0")
+                if isinstance(y0_raw, (Mapping, str))
+                else [float(x) for x in y0_raw]
+            )
             dt_rep = timestep_study(
                 ode,
                 dts=dts,
                 t_span=(float(t_span_in[0]), float(t_span_in[1])),
-                y0=args["y0"],
-                params=args.get("params"),
+                y0=y0_coerced,
+                params=_coerce_float_map(args.get("params"), "params"),
                 scheme=str(args.get("scheme", "rk4")),
-                state=args.get("state"),
+                state=str(args["state"]) if args.get("state") is not None else None,
                 formal_order=float(args["formal_order"]) if args.get("formal_order") is not None else None,
             )
         else:
@@ -990,7 +1044,7 @@ def tool_verify(args: Mapping[str, Any]) -> Dict[str, Any]:
                 t_end=float(args.get("t_end", 0.5)),
                 initial=args.get("initial", "sin(pi * x)"),
                 bc=_build_pde_bc(args.get("bc")),
-                params=args.get("params"),
+                params=_coerce_float_map(args.get("params"), "params"),
                 scheme=str(args.get("scheme", "cn")),
             )
         else:
@@ -1010,17 +1064,18 @@ def tool_verify(args: Mapping[str, Any]) -> Dict[str, Any]:
         return out
 
     if method == "conservation_ode":
-        rhs = args.get("rhs")
-        y0 = args.get("y0")
-        invs = args.get("invariants")
+        rhs = _as_mapping(args.get("rhs"), "rhs")
+        y0 = _coerce_float_map(args.get("y0"), "y0")
+        invs = _as_mapping(args.get("invariants"), "invariants")
         if not isinstance(rhs, Mapping) or not isinstance(y0, Mapping) or not isinstance(invs, Mapping):
             raise MCPToolError("method='conservation_ode' requires 'rhs', 'y0', and 'invariants' mappings.")
         ode = ODESystem(rhs)
         t_span_in = args.get("t_span") or [0.0, 10.0]
+        p_coerced = _coerce_float_map(args.get("params"), "params")
         traj = ode.solve(
             t_span=(float(t_span_in[0]), float(t_span_in[1])),
-            y0={str(k): float(v) for k, v in y0.items()},
-            params=args.get("params"),
+            y0=y0,
+            params=p_coerced,
             method=str(args.get("scheme", "DOP853")),
             rtol=1e-10,
             atol=1e-12,
@@ -1029,7 +1084,7 @@ def tool_verify(args: Mapping[str, Any]) -> Dict[str, Any]:
             ode,
             traj,
             invariants=invs,
-            params=args.get("params"),
+            params=p_coerced,
             tol=float(args.get("tol", 1e-6)),
         )
         sr = standardize_result(cons, kind="conservation")
@@ -1040,8 +1095,8 @@ def tool_verify(args: Mapping[str, Any]) -> Dict[str, Any]:
         return out
 
     if method == "stiffness":
-        rhs = args.get("rhs")
-        state = args.get("state")
+        rhs = _as_mapping(args.get("rhs"), "rhs")
+        state = _as_mapping(args.get("state"), "state") if isinstance(args.get("state"), (Mapping, str)) else args.get("state")
         if not isinstance(rhs, Mapping) or state is None:
             raise MCPToolError("method='stiffness' requires 'rhs' mapping and 'state' vector/mapping.")
         ode = ODESystem(rhs)
@@ -1049,7 +1104,7 @@ def tool_verify(args: Mapping[str, Any]) -> Dict[str, Any]:
         stiff_rep = analyze_stiffness(
             ode,
             state=st_vec,
-            params=args.get("params"),
+            params=_coerce_float_map(args.get("params"), "params"),
             stiff_threshold=float(args.get("stiff_threshold", 100.0)),
         )
         return to_jsonable(standardize_result(stiff_rep, kind="stiffness").to_dict())
@@ -1545,7 +1600,7 @@ def tool_screen_candidates(args: Mapping[str, Any]) -> Dict[str, Any]:
     if args.get("pysr_csv"):
         report = CandidateImporter.from_pysr_csv(str(args["pysr_csv"]), **common_kwargs)
     elif args.get("equations"):
-        eqs = [str(e) for e in args["equations"]]
+        eqs = _as_str_list(args["equations"]) or []
         report = CandidateImporter.from_expressions(eqs, **common_kwargs)
     else:
         raise MCPToolError("Provide either 'pysr_csv' path or 'equations' list.")
@@ -1703,6 +1758,16 @@ TOOL_SPECIFICATIONS: List[Dict[str, Any]] = [
                 "loss": {"type": "string", "enum": ["linear", "soft_l1", "huber", "cauchy", "arctan"]},
                 "missing_policy": {"type": "string", "enum": ["raise", "drop", "mask"]},
                 "criterion": {"type": "string", "enum": ["bic", "aic", "rmse", "r2"]},
+                "zero_initials": {
+                    "type": "boolean",
+                    "description": "rank_candidates/sparse_pi: assume zero initial conditions when deriving candidate terms.",
+                },
+                "include_saturating": {
+                    "type": "boolean",
+                    "description": "rank_candidates/sparse_pi: include saturating closure templates.",
+                },
+                "max_groups": {"type": "integer"},
+                "form": {"type": "string", "enum": ["power", "affine", "hill"]},
                 "project_dir": {"type": "string"},
                 "model_yaml": {"type": "string"},
                 "model_path": {"type": "string"},
@@ -1725,6 +1790,7 @@ TOOL_SPECIFICATIONS: List[Dict[str, Any]] = [
                 "model_name": {"type": "string"},
                 "rhs": {"type": "object"},
                 "y0": {"type": "object"},
+                "indep": {"type": "string", "description": "ODE independent variable name (default 't')."},
                 "events": {"type": "array", "items": {"type": "object"}},
                 "fields": {},
                 "flux": {},
@@ -1732,6 +1798,9 @@ TOOL_SPECIFICATIONS: List[Dict[str, Any]] = [
                 "source": {},
                 "initial": {},
                 "bc": {},
+                "x": {"type": "string", "description": "PDE spatial coordinate symbol (default 'x')."},
+                "t": {"type": "string", "description": "PDE temporal coordinate symbol (default 't')."},
+                "scheme": {"type": "string", "description": "Alias for 'method' (PDE time integrator)."},
                 "domain": {"type": "array", "items": {"type": "number"}},
                 "t_span": {"type": "array", "items": {"type": "number"}},
                 "t_end": {"type": "number"},
@@ -1747,16 +1816,28 @@ TOOL_SPECIFICATIONS: List[Dict[str, Any]] = [
                 "T_f": {"type": "number"},
                 "h_c": {"type": "number"},
                 "delta0": {"type": "number"},
+                "n_xi": {"type": "integer"},
+                "k_eff": {"type": "number"},
+                "rho": {"type": "number"},
+                "cp": {"type": "number"},
+                "Lf": {"type": "number"},
+                "cp_imp": {"type": "number"},
+                "T_imp": {"type": "number"},
+                "V_imp": {"type": "number"},
                 "mdot_imp": {"type": "number"},
+                "mdot_evap": {"type": "number"},
                 "tau_drain": {"type": "number"},
                 "shedding_events": {"type": "array", "items": {"type": "object"}},
                 "relations": {"type": "array", "items": {"type": "string"}},
                 "dims": {"type": "object"},
+                "constants": {"type": "array", "items": {"type": "string"}},
+                "zero_initials": {"type": "boolean"},
                 "target": {"type": "string"},
                 "wrt": {"type": "string"},
                 "sweep": {"type": "object"},
                 "values": {"type": "object"},
                 "family": {"type": "object"},
+                "candidate": {"type": "string", "description": "Parametric sweep candidate equation."},
                 "plot_path": {"type": "string"},
                 "csv_path": {"type": "string"},
                 "max_preview_points": {"type": "integer"},
@@ -1812,6 +1893,7 @@ TOOL_SPECIFICATIONS: List[Dict[str, Any]] = [
                 "invariants": {"type": "object"},
                 "params": {"type": "object"},
                 "tol": {"type": "number"},
+                "stiff_threshold": {"type": "number", "description": "Stiffness-ratio threshold for method='stiffness'."},
                 "dt_macro": {"type": "number"},
                 "mode": {"type": "string", "enum": ["loose", "strong"]},
                 "project_dir": {"type": "string"},
@@ -1976,6 +2058,15 @@ TOOL_SPECIFICATIONS: List[Dict[str, Any]] = [
                 "sources": {"type": "array", "items": {"type": "string"}},
                 "spacings": {"type": "array", "items": {"type": "number"}},
                 "quantities": {"type": "array", "items": {"type": "number"}},
+                "spacing_col": {
+                    "type": "string",
+                    "description": "Single-source GCI: CSV column holding mesh spacing (default 'h').",
+                },
+                "qoi_col": {
+                    "type": "string",
+                    "description": "Single-source GCI: CSV column holding the quantity of interest (default 'qoi').",
+                },
+                "study_name": {"type": "string", "description": "Name of the generated GCI study."},
                 "field": {"type": "string"},
                 "coordinate": {"type": "string"},
                 "reference": {"type": "string"},
@@ -1987,6 +2078,9 @@ TOOL_SPECIFICATIONS: List[Dict[str, Any]] = [
                 "units": {"type": "object"},
                 "element_family": {"type": "string"},
                 "element_degree": {"type": "integer"},
+                "missing_policy": {"type": "string", "enum": ["raise", "drop", "nan", "mask"]},
+                "residual_tol": {"type": "number", "description": "OpenFOAM residual tolerance."},
+                "solver_name": {"type": "string", "description": "FEniCSx solver name metadata."},
                 "formal_order": {"type": "number"},
                 "safety_factor": {"type": "number"},
                 "gci_tol": {"type": "number"},
@@ -2012,6 +2106,7 @@ TOOL_SPECIFICATIONS: List[Dict[str, Any]] = [
                 "equations": {"type": "array", "items": {"type": "string"}},
                 "data": {"type": "object"},
                 "data_path": {"type": "string"},
+                "csv_path": {"type": "string", "description": "Alias of 'data_path' for numeric data tables."},
                 "dataset_name": {"type": "string"},
                 "project_dir": {"type": "string"},
                 "operating_envelope": {"type": "object"},
