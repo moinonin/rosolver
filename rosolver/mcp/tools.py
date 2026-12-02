@@ -186,7 +186,7 @@ def _eval_expr_dimension(expr: sp.Expr, sym_dims: Mapping[str, Dimension]) -> Tu
                 if r.q == 1:
                     return base_d ** int(r.p)
                 out_map: Dict[str, int] = {}
-                for k_dim, v_exp in base_d.exponents.items():
+                for k_dim, v_exp in base_d.to_dict().items():
                     prod = sp.Rational(v_exp) * r
                     if prod.q != 1:
                         issues.append(
